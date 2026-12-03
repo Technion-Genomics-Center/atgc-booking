@@ -1045,10 +1045,23 @@
 
     const fileRows = [
       ...view.order.waiting.map(name => el("tr", {}, el("td", {}, name),
-        el("td", { class: "muted small" }, order.status === "completed" ? "sending" : "sent when completed"),
+        el("td", { class: "muted small" }, order.status === "completed" ? "sending" : "waiting"),
         el("td", {}, el("button", { class: "link", onclick: () => act("staff_qc_unstage", { name }) }, "Remove")))),
       ...view.order.sent.map(name => el("tr", {}, el("td", {}, name), el("td", { class: "muted small" }, "sent"), el("td", {}))),
     ];
+
+    // One Save of everything on the screen; `to` is the status to save.
+    const save = to => {
+      const remarks = {};
+      Object.keys(boxes).forEach(id => { remarks[id] = boxes[id].value; });
+      act("staff_qc_save", { status: to, staff_remarks: general.value, remarks });
+    };
+    // Sending the results completes the order, the remarks saved with it
+    // (Nitsan, 2026-12-03).
+    const sendButton = view.order.waiting.length && order.status !== "completed"
+      ? el("div", { class: "row", style: "margin-top:10px" },
+        el("button", { class: "primary", onclick: () => save("completed") }, "Send"))
+      : null;
 
     show(staffTabs("Sample QC"),
       message ? errorLine(message) : null,
@@ -1078,20 +1091,14 @@
         qcSummary(order),
         order.remarks ? el("p", { class: "muted small" }, "“" + order.remarks + "”") : null),
       cancelled ? null : el("div", { class: "card" }, drop, progress,
-        fileRows.length ? el("div", { class: "table-wrap" }, el("table", {}, el("tbody", {}, fileRows))) : null),
+        fileRows.length ? el("div", { class: "table-wrap" }, el("table", {}, el("tbody", {}, fileRows))) : null,
+        sendButton),
       el("div", { class: "card" },
         el("div", { class: "row" }, el("label", {}, "Status", status),
           el("label", { class: "grow" }, "Lab's remark", general)),
         el("div", { style: "margin-top:10px" }, sampleTable(order, remarkBox, ["Lab's remark"])),
         cancelled ? null : el("div", { class: "row", style: "margin-top:10px" },
-          el("button", {
-            class: "primary",
-            onclick: () => {
-              const remarks = {};
-              Object.keys(boxes).forEach(id => { remarks[id] = boxes[id].value; });
-              act("staff_qc_save", { status: status.value, staff_remarks: general.value, remarks });
-            },
-          }, "Save"))));
+          el("button", { class: "primary", onclick: () => save(status.value) }, "Save"))));
   }
 
   async function renderStaffGroups(message, data) {
