@@ -663,11 +663,12 @@
       go.textContent = "Print at the ATGC label station";
     }
     go.addEventListener("click", async () => {
-      if (tubes.length) await printStickers(order, tubes);
-      const reply = await call("labels_printed", { order_id: order.order_id, tube_ids: tubes.map(t => t.tube_id) }, "");
-      if (!reply) return;
-      if (!reply.ok) return renderLabels(order, reply.error);
-      setOrders(reply.data);
+      // The server numbers the labels as they are printed (Nitsan,
+      // 2026-12-03), so it is asked first and the stickers carry its numbers.
+      const printed = await markPrinted(order, tubes);
+      if (!printed) return;
+      if (printed.error) return renderLabels(order, printed.error);
+      if (printed.tubes.length) await printStickers(printed.order, printed.tubes);
       renderHome();
     });
 
@@ -683,12 +684,26 @@
           !here && state.me.staff ? el("button", {
             class: "link",
             onclick: async () => {
-              printSheet(tubes.map(t => [order, t]));
-              const reply = await call("labels_printed",
-                { order_id: order.order_id, tube_ids: tubes.map(t => t.tube_id) }, "");
-              if (reply && reply.ok) { setOrders(reply.data); renderHome(); }
+              const printed = await markPrinted(order, tubes);
+              if (!printed) return;
+              if (printed.error) return renderLabels(order, printed.error);
+              printSheet(printed.tubes.map(t => [printed.order, t]));
+              renderHome();
             },
           }, "Print here instead") : null)));
+  }
+
+  // Tell the server these labels are being printed: it numbers any tube that
+  // has no number yet and starts the order. Gives back the order as it is now,
+  // with its labels, or the error to show.
+  async function markPrinted(order, tubes) {
+    const reply = await call("labels_printed", { order_id: order.order_id, tube_ids: tubes.map(t => t.tube_id) }, "");
+    if (!reply) return null;
+    if (!reply.ok) return { error: reply.error };
+    setOrders(reply.data);
+    const now = [...reply.data.mine, ...reply.data.group].find(o => o.order_id === order.order_id) || order;
+    const wanted = new Set(tubes.map(t => t.tube_id));
+    return { order: now, tubes: labelsOf(now).filter(t => wanted.has(t.tube_id)) };
   }
 
   // An order's own new tubes, each once - what its labels are.
@@ -1149,12 +1164,14 @@
 
     go.addEventListener("click", async () => {
       const chosen = orders.filter(o => picked.has(o.order_id));
-      const pairs = [];
-      chosen.forEach(o => labelsOf(o).forEach(t => pairs.push([o, t])));
-      if (pairs.length) await printPairs(pairs);
+      // Numbered by the server first, in this order, then printed with its
+      // numbers (Nitsan, 2026-12-03).
       const reply = await call("bench_labels_printed", { order_ids: chosen.map(o => o.order_id) }, "");
       if (!reply) return;
       if (!reply.ok) return renderBench(reply.error, orders);
+      const pairs = [];
+      (reply.data.printed || []).forEach(o => labelsOf(o).forEach(t => pairs.push([o, t])));
+      if (pairs.length) await printPairs(pairs);
       renderBench(null, reply.data.orders);
     });
 
@@ -1979,7 +1996,7 @@
     let mode = "any";
     let trouble = "";                  // "", "unknown" or "ambiguous" (from a CSV)
     const sameAs = typed => own().find(t => t.name === typed) ||
-      own().find(t => t.label.toLowerCase() === typed.toLowerCase()) || null;
+      (typed ? own().find(t => t.label && t.label.toLowerCase() === typed.toLowerCase()) : null) || null;
 
     // After a CSV is read in, a name that matches nothing of the researcher's
     // goes red and one that matches several goes amber, to be settled by date
