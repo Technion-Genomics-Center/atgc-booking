@@ -188,6 +188,13 @@
       state.session = null;
     }
     if (!state.session || !state.keyPair) return renderSignIn();
+    // A shared computer's session ends after 30 minutes, page closed or not.
+    const until = await DB.get("until").catch(() => null);
+    if (until && Date.now() >= until) {
+      await signOutLocally();
+      return renderSignIn();
+    }
+    if (until) armSignOut(until);
 
     state.me = cache.get("me");
     state.orders = cache.get("orders");
@@ -261,13 +268,28 @@
 
   // A "home" reply carries the orders too; they are kept apart from the rest.
   function setMe(data) {
-    const { orders, ...me } = data;
+    const { orders, session_minutes, ...me } = data;   // eslint-disable-line no-unused-vars
     state.me = me;
     cache.set("me", me);
     if (orders) setOrders(orders);
   }
 
+  // On a shared computer - the label station among them - the page signs out
+  // by itself when the session ends (Nitsan, 2026-12-06).
+  let signOutTimer = null;
+  function armSignOut(until) {
+    clearTimeout(signOutTimer);
+    signOutTimer = setTimeout(() => { if (state.session) signOut(); }, Math.max(0, until - Date.now()));
+  }
+  // A timer in a sleeping tab may be late: look again whenever the page is seen.
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden || !state.session) return;
+    const until = await DB.get("until").catch(() => null);
+    if (until && Date.now() >= until) signOut();
+  });
+
   async function signOutLocally() {
+    clearTimeout(signOutTimer);
     state.session = null;
     state.me = state.orders = state.tubes = null;
     cache.clear();
@@ -291,6 +313,11 @@
     setTab(null);
     const email = el("input", { type: "email", autocomplete: "email", required: true, value: state.email || "" });
     const go = el("button", { class: "primary", type: "submit" }, "Send code");
+    // A shared computer gets a code every time and a 30-minute session; a
+    // personal one stays signed in for 30 days (Nitsan, 2026-12-06). The label
+    // station - the computer with the label printer - is always shared.
+    const shared = el("input", { type: "checkbox" });
+    Dymo.printer().then(found => { if (found) { shared.checked = true; shared.disabled = true; } }).catch(() => null);
     show(el("form", {
       class: "card stack", onsubmit: async e => {
         e.preventDefault();
@@ -298,12 +325,14 @@
         if (!address) return;
         state.keyPair = await Seal.newBrowserKey();
         state.email = address;
+        state.shared = shared.checked;
         const reply = await request({ type: "signin_start", email: address }, "");
         if (!reply) return;
         if (!reply.ok) return renderSignIn(reply.error);
         renderCode();
       },
-    }, el("h2", {}, "Sign in"), el("label", {}, "Email", email), go,
+    }, el("h2", {}, "Sign in"), el("label", {}, "Email", email),
+      el("label", { class: "tick" }, shared, "Shared computer — sign out after 30 minutes"), go,
       message ? errorLine(message) : null));
     email.focus();
   }
@@ -315,13 +344,21 @@
       class: "card stack", onsubmit: async e => {
         e.preventDefault();
         const secret = Seal.randomB64(32);
-        const reply = await request({ type: "signin_confirm", email: state.email, code: code.value.trim(), session: secret }, "");
+        const reply = await request({
+          type: "signin_confirm", email: state.email, code: code.value.trim(), session: secret,
+          shared: !!state.shared,
+        }, "");
         if (!reply) return;
         if (!reply.ok) return renderCode(reply.error);
         state.session = secret;
         await DB.set("keyPair", state.keyPair);
         await DB.set("session", secret);
         await DB.set("email", state.email);
+        if (reply.data.session_minutes) {
+          const until = Date.now() + reply.data.session_minutes * 60000;
+          await DB.set("until", until);
+          armSignOut(until);
+        }
         setMe(reply.data);
         showWho();
         renderHome();
