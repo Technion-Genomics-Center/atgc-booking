@@ -1346,7 +1346,11 @@
             el("td", {}, m.manager ? el("span", { class: "status approved" }, "manager") : ""),
             el("td", {}, m.manager
               ? el("button", { class: "link", onclick: () => again("set_manager", { email: m.email, manager: false }) }, "Not manager")
-              : el("button", { class: "link", onclick: () => again("set_manager", { email: m.email, manager: true }) }, "Make manager")))),
+              : el("div", { class: "row" },
+                  el("button", { class: "link", onclick: () => again("set_manager", { email: m.email, manager: true }) }, "Make manager"),
+                  el("button", { class: "link", onclick: () => {
+                    if (confirm("Remove " + (m.name || m.email) + " from " + view.name + "?")) again("remove_member", { email: m.email });
+                  } }, "Remove"))))),
           view.invited.map(i => el("tr", {},
             el("td", { class: "muted" }, "—"), el("td", {}, i.email), el("td", {}, ""),
             el("td", {}, el("div", { class: "row" },
