@@ -325,7 +325,7 @@
     // station - the computer with the label printer - is always shared.
     const shared = el("input", { type: "checkbox" });
     Dymo.printer().then(found => { if (found) { shared.checked = true; shared.disabled = true; } }).catch(() => null);
-    show(el("form", {
+    show(el("div", { class: "signin" }, el("form", {
       class: "card stack", onsubmit: async e => {
         e.preventDefault();
         const address = email.value.trim().toLowerCase();
@@ -340,8 +340,54 @@
       },
     }, el("h2", {}, "Sign in"), el("label", {}, "Email", email),
       el("label", { class: "tick" }, shared, "Shared computer — sign out after 30 minutes"), go,
-      message ? errorLine(message) : null));
+      message ? errorLine(message) : null), signInGuide()));
     email.focus();
+  }
+
+  // The short user guide beside the sign-in box (Nitsan, 2026-12-07); the full
+  // one is docs/Booking_User_Manual_DRAFT.md. Public: no staff contacts but the
+  // system's own.
+  const SANGER_URL = "https://atgc.net.technion.ac.il/applications/sanger-sequencing/";
+  const QC_URL = "https://atgc.net.technion.ac.il/applications/dna-rna-quality-and-quantity/";
+  function signInGuide() {
+    const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
+    const part = (title, ...body) => el("div", {}, el("h3", {}, title), ...body);
+    const p = (...body) => el("p", {}, ...body);
+    return el("div", { class: "card plain guide" },
+      el("h2", {}, "Welcome to ATGC Booking"),
+      part("Signing in",
+        p("Enter your email address and select ", el("b", {}, "Send code"), ". A one-time code is sent to you ",
+          "(please check your spam folder). Bookitlab users should use the address registered there. ",
+          "On a shared computer, tick ", el("b", {}, "Shared computer"), ".")),
+      part("First-time use",
+        p("Complete your profile. Users join a group by invitation: if your group does not appear, ",
+          "please ask your lab manager to invite you. If your laboratory is not registered, open it under ",
+          el("b", {}, "Groups → Open a group"), ".")),
+      part("Sanger sequencing",
+        p(el("b", {}, "New order → Sanger sequencing"), ", one row per reaction. ",
+          link(SANGER_URL, "Sample requirements ↗")),
+        el("ul", {},
+          el("li", {}, el("b", {}, "Faculty of Medicine: "), "print the tube labels at the ATGC label station in the ",
+            "students' room next to the ATGC lab, and place the samples in the students' fridge."),
+          el("li", {}, el("b", {}, "All other users: "), "place the samples in the ATGC drop-off box in the ",
+            "administrators' offices of the Faculty of Biology / Biotechnology, in a bag marked with your name ",
+            "and the order number."))),
+      part("Sample QC",
+        p(el("b", {}, "New order → Sample QC"), ". Deliver the samples to Emerson building, room 2-2, or the ",
+          "Faculty of Medicine, M1 floor, Sun–Thu 8:30–15:00. Samples are consumed. ",
+          link(QC_URL, "Sample requirements ↗"))),
+      part("Instrument booking",
+        p(el("b", {}, "New order → Book an instrument"), " and choose a free period. qPCR instruments ",
+          "require prior training. ", el("b", {}, "A booking that is not cancelled is charged"),
+          ": cancel in the app up to 10 minutes before (30 minutes for qPCR).")),
+      part("Groups without a Technion budget",
+        p("Each order requires a quote: request it on the order and upload it once received; the order is ",
+          "then sent to the ATGC. Results are released once the purchase order is uploaded and confirmed.")),
+      part("Results",
+        p("Results are uploaded to a shared OneDrive folder; the link is on your home page. No email is sent: ",
+          "the order status shows when results are ready.")),
+      p(el("span", { class: "muted" }, "The booking system: "),
+        el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il")));
   }
 
   function renderCode(message) {
