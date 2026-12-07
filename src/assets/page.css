@@ -140,7 +140,7 @@ a { color: var(--link); }
   display: inline-block; padding: 2px 10px; border-radius: 999px; font: 500 12.5px var(--sans);
   background: var(--ground); color: var(--muted);
 }
-.status.new, .status.pending, .status.waiting-for-PO { background: rgba(29, 165, 255, .12); color: #0b6fb0; }
+.status.new, .status.pending { background: rgba(29, 165, 255, .12); color: #0b6fb0; }
 .status.started { background: rgba(253, 161, 60, .18); color: #8a5a08; }
 .status.in-process { background: rgba(0, 129, 135, .12); color: var(--g); }
 .status.completed, .status.approved { background: #e9f6ef; color: var(--good); }
