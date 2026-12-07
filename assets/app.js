@@ -376,7 +376,7 @@
       part("Results",
         p("Results are uploaded to a shared OneDrive folder; the link is on your home page. No email is sent: ",
           "the order status shows when results are ready.")),
-      p(el("span", { class: "muted" }, "The booking system: "),
+      p(el("span", { class: "muted" }, "Questions about the booking system: "),
         el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il")));
   }
 
