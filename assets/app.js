@@ -249,24 +249,17 @@
     tabsBox.hidden = false;
   }
 
-  function steps(status, service, quote) {
+  function steps(status, service) {
     // Where an order is: placed, labels printed, at the bench, results sent.
-    // A QC order has no labels: placed, measured, results sent. A per-project
-    // quote order waits for its quote first, and its results for the purchase
-    // order (2026-12-06).
+    // A QC order has no labels: placed, measured, results sent.
     const qc = service === QC;
-    let order = qc ? ["new", "submitted", "completed"] : ["new", "started", "in process", "completed"];
-    let names = qc
+    const order = qc ? ["new", "submitted", "completed"] : ["new", "started", "in process", "completed"];
+    const at = order.indexOf(status);
+    if (at < 0) return null;
+    const names = qc
       ? [["Placed", "bring the samples"], ["Submitted", "at the lab"], ["Completed", "results in your folder"]]
       : [["Placed", ""], ["Labels printed", "bring the tubes"], ["In process", "at the bench"],
         ["Completed", "results in your folder"]];
-    if (quote) {
-      order = ["pending"].concat(order.slice(0, -1), ["waiting for PO", "completed"]);
-      names = [["Quote", "upload the quote"]].concat(names.slice(0, -1),
-        [["Purchase order", "upload the PO"]], names.slice(-1));
-    }
-    const at = order.indexOf(status);
-    if (at < 0) return null;
     const last = names.length - 1;
     return el("div", { class: "steps" }, names.map(([name, hint], i) => el("div", {
       class: "step" + (i < at || (i === at && at === last) ? " done" : i === at ? " now" : ""),
@@ -380,9 +373,6 @@
         p(el("b", {}, "New order → Book an instrument"), " and choose a free period. qPCR instruments ",
           "require prior training. ", el("b", {}, "A booking that is not cancelled is charged"),
           ": cancel in the app up to 10 minutes before (30 minutes for qPCR).")),
-      part("Groups without a Technion budget",
-        p("Each order requires a quote: request it on the order and upload it once received; the order is ",
-          "then sent to the ATGC. Results are released once the purchase order is uploaded and confirmed.")),
       part("Results",
         p("Results are uploaded to a shared OneDrive folder; the link is on your home page. No email is sent: ",
           "the order status shows when results are ready.")),
@@ -695,18 +685,17 @@
       box.append(el("div", { class: "card" },
         el("div", { class: "order-head" },
           el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
           el("span", { class: "muted small" }, order.group_name + (mine ? "" : " · " + order.by)
             + (qc && order.qc ? " · Sample QC · " + order.qc.lab : "")),
           el("span", { class: "muted small" }, (order.created_at || "").replace("T", " ").slice(0, 16)),
           el("span", { class: "grow" }),
           printable ? el("button", { onclick: () => renderLabels(order) }, "Print labels") : null,
           mine ? el("button", { class: "link", onclick: () => renderOrderForm(null, order) }, "Repeat") : null,
-          mine && (order.status === "new" || order.status === "pending")
+          mine && order.status === "new"
             ? el("button", { class: "link", onclick: () => cancelOrder(order.order_id) }, "Cancel")
             : null),
-        steps(order.status, order.service, order.quote_project),
-        order.quote_project ? quoteBox(order) : null,
+        steps(order.status, order.service),
         qc ? sampleTable(order, l => [el("td", { class: "comment" }, l.remarks || "")], ["Comment"]) :
         el("div", { class: "table-wrap" }, el("table", { class: "lines" },
           el("thead", {}, el("tr", {}, lineHeads(order.service).map(h => el("th", {}, h)))),
@@ -722,72 +711,6 @@
           ? el("p", { class: "muted small" }, order.remarks) : null)));
     }
     return box;
-  }
-
-  // A per-project quote order (2026-12-06): ask for the quote, upload it -
-  // which sends the order to the lab - and upload the purchase order, which
-  // ATGC confirms before the results are released.
-  function quoteBox(order) {
-    const row = el("div", { class: "row small" });
-    const pick = kind => {
-      const input = el("input", { type: "file", accept: ".pdf,.png,.jpg,.jpeg", hidden: true });
-      input.addEventListener("change", () => input.files[0] && uploadDocument(order, kind, input.files[0]));
-      row.append(input);
-      input.click();
-    };
-    if (order.status === "pending") {
-      row.append(order.quote_requested_at
-        ? el("span", { class: "muted" }, "Quote requested " + dateOf(order.quote_requested_at))
-        : el("button", { class: "link", onclick: () => requestQuote(order) }, "Request a quote"),
-        el("button", { onclick: () => pick("quote") }, "Upload quote"));
-    } else if (order.status !== "cancelled" && !order.po_confirmed) {
-      if (order.po_at) row.append(el("span", { class: "muted" }, "Purchase order uploaded " + dateOf(order.po_at)));
-      row.append(el("button", { class: order.po_at ? "link" : "", onclick: () => pick("po") },
-          order.po_at ? "Replace purchase order" : "Upload purchase order"));
-    }
-    return row.children.length ? row : null;
-  }
-
-  async function requestQuote(order) {
-    const reply = await call("request_quote", { order_id: order.order_id }, "");
-    if (!reply) return;
-    if (!reply.ok) return renderHome(reply.error);
-    setOrders(reply.data);
-    renderHome();
-  }
-
-  // A file goes in 200 KB pieces: one sealed message carries less than 300 KB.
-  const PIECE = 200 * 1024;
-  async function uploadDocument(order, kind, file) {
-    if (file.size > 5 * 1024 * 1024) return renderHome("The file is too large: at most 5 MB.");
-    if (working) return;
-    working = true;
-    const total = Math.max(1, Math.ceil(file.size / PIECE));
-    const uploadId = randomId().replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
-    busyBox.hidden = false;
-    document.querySelectorAll("button").forEach(b => { b.dataset.was = b.disabled; b.disabled = true; });
-    let reply = null;
-    try {
-      for (let i = 0; i < total; i++) {
-        busyText.textContent = "Uploading " + Math.round(100 * i / total) + "%";
-        const bytes = new Uint8Array(await file.slice(i * PIECE, (i + 1) * PIECE).arrayBuffer());
-        let bin = "";
-        for (let j = 0; j < bytes.length; j += 8192) bin += String.fromCharCode(...bytes.subarray(j, j + 8192));
-        reply = await send({ type: "call", session: state.session, op: "upload_part", args: {
-          order_id: order.order_id, kind, upload_id: uploadId, index: i, total,
-          name: file.name, data: btoa(bin) } });
-        if (!reply.ok) break;
-      }
-    } catch (e) {
-      reply = { ok: false, error: e.message || "Something went wrong." };
-    } finally {
-      busyBox.hidden = true;
-      working = false;
-      document.querySelectorAll("button").forEach(b => { b.disabled = b.dataset.was === "true"; });
-    }
-    if (!reply || !reply.ok) return renderHome((reply && reply.error) || "The upload did not finish.");
-    setOrders(reply.data);
-    renderHome();
   }
 
   async function cancelOrder(orderId) {
@@ -1045,7 +968,7 @@
       el("div", { class: "card" },
         el("div", { class: "row" },
           el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
           el("span", { class: "muted small" }, order.group_name + " · " + (order.by || "") + " · " + (order.by_email || "")),
           el("span", { class: "muted small" }, "Budget " + (order.budget || "")),
           el("span", { class: "grow" }),
@@ -1225,7 +1148,7 @@
       el("div", { class: "card" },
         el("div", { class: "row" },
           el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
           el("span", { class: "muted small" }, order.group_name + " · " + (order.by || "") + " · " + (order.by_email || "")),
           el("span", { class: "muted small" }, "Budget " + (order.budget || "")),
           el("span", { class: "grow" }),
@@ -1432,7 +1355,7 @@
       el("label", {}, "Group", f.name), el("label", {}, "PI", f.pi_name),
       el("label", {}, "Institute", f.institute_kind), facultyLabel, instituteLabel,
       el("label", {}, "Technion budget", f.budget),
-      el("label", { class: "tick" }, noBudget, "No Technion budget — billed by quote"),
+      el("label", { class: "tick" }, noBudget, "No Technion budget — billed by quote at the end of each month"),
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Open"),
         el("button", { type: "button", class: "link", onclick: () => renderHome() }, "Back")),
       message ? errorLine(message) : null));
@@ -1614,10 +1537,8 @@
   }
 
   // The order's group and budget, as every order form asks them.
-  function groupAndBudget(from, booking) {
-    // Per-project quote groups order, but do not book instruments (2026-12-06).
-    const usable = g => g.status === "approved" && isOpen(g) && !(booking && g.quote_billing === "project");
-    const groups = state.me.groups.filter(usable);
+  function groupAndBudget(from) {
+    const groups = state.me.groups.filter(g => g.status === "approved" && isOpen(g));
     const group = el("select", { required: true }, groups.map(g =>
       el("option", { value: g.group_id, selected: from && from.group_id === g.group_id }, g.name)));
     const budget = el("select", {});
@@ -1625,8 +1546,7 @@
     const fillBudgets = () => {
       const g = groups.find(x => x.group_id === group.value) || groups[0];
       if (g && g.no_technion_budget && !g.budgets.length) {
-        budget.replaceChildren(el("option", { value: "" },
-          g.quote_billing === "project" ? "Quote per project" : "Quote at month end"));
+        budget.replaceChildren(el("option", { value: "" }, "Quote at month end"));
         return;
       }
       budget.replaceChildren(...(g ? g.budgets : []).map(b =>
@@ -1643,7 +1563,7 @@
         const reply = await call("budget", { do: "add", group_id: group.value, code }, "");
         if (reply && reply.ok) {
           setMe(reply.data);
-          groups.splice(0, groups.length, ...state.me.groups.filter(usable));
+          groups.splice(0, groups.length, ...state.me.groups.filter(x => x.status === "approved" && isOpen(x)));
           fillBudgets();
           budget.value = code;
           return;
@@ -1671,10 +1591,7 @@
   // Three ways in, each to a page of its own: Sanger sequencing, Sample QC,
   // and booking an instrument (Nitsan, 2026-10-18).
   function orderTiles() {
-    // A user whose only groups are billed per project books no instrument.
-    const open = state.me.groups.filter(g => g.status === "approved" && isOpen(g));
-    const books = !open.length || open.some(g => g.quote_billing !== "project");
-    const instruments = books ? [...new Set((state.me.instruments || []).map(i => i.kind || i.short))].join(" · ") : "";
+    const instruments = [...new Set((state.me.instruments || []).map(i => i.kind || i.short))].join(" · ");
     const tile = (title, what, fn) => el("button", { class: "tile", onclick: fn },
       el("b", {}, title), el("span", { class: "muted small" }, what));
     return el("div", { class: "tiles" },
@@ -2019,7 +1936,7 @@
       el("option", { value: i.id, selected: i.id === chosen.id },
         i.name.includes(i.where) ? i.name : i.name + " · " + i.where)));
     instrument.addEventListener("change", () => again({ instrument: instrument.value }));
-    const { group, budget } = groupAndBudget(p, true);
+    const { group, budget } = groupAndBudget(p);
 
     // The form: a day, a start in quarter hours, and how long.
     const date = el("input", { type: "date", required: true, value: p.date || ymd(new Date()) });
