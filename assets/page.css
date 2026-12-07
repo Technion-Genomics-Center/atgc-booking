@@ -215,6 +215,15 @@ input.linked { border-color: var(--good); }
 
 /* Labels: one 38 x 12 mm CRYO-TAG per printed page (DYMO LabelWriter 450). */
 #print-sheet { display: none; }
+/* Sign in, with the short user guide beside it (2026-12-07). */
+.signin { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 28px; align-items: start; }
+.guide { font-size: 14px; line-height: 1.5; }
+.guide h3 { margin: 14px 0 4px; font-size: 14px; color: var(--navy); }
+.guide p { margin: 0 0 6px; }
+.guide ul { margin: 4px 0 6px; padding-left: 18px; }
+.guide li { margin-bottom: 4px; }
+@media (max-width: 860px) { .signin { grid-template-columns: 1fr; } }
+
 @media print {
   @page { size: 38mm 12mm; margin: 0; }
   body { background: #fff; }
