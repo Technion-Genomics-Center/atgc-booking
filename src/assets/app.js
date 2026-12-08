@@ -103,10 +103,11 @@
 
   const state = { keyPair: null, session: null, email: null, me: null, orders: null, tubes: null };
 
-  async function send(envelope) {
+  async function send(envelope, keyPair) {
+    keyPair = keyPair || state.keyPair;
     const rid = randomId();
     const sealed = await Seal.seal(C.serverPublicKey, Object.assign({}, envelope, {
-      v: 1, rid, at: Date.now(), reply_key: await Seal.publicRaw(state.keyPair),
+      v: 1, rid, at: Date.now(), reply_key: await Seal.publicRaw(keyPair),
     }));
     const put = await fetch(C.letterboxUrl, {
       method: "POST",
@@ -125,7 +126,7 @@
       const res = await fetch(C.letterboxUrl + sep + "op=get_out&wait=20000&id=" + rid);
       const got = await res.json();
       if (got.ok && got.found) {
-        const reply = await Seal.open(state.keyPair.privateKey, JSON.parse(got.blob));
+        const reply = await Seal.open(keyPair.privateKey, JSON.parse(got.blob));
         if (reply.rid !== rid) throw new Error("An answer to another request arrived.");
         return reply;
       }
@@ -318,7 +319,10 @@
     // station - the computer with the label printer - is always shared.
     const shared = el("input", { type: "checkbox" });
     Dymo.printer().then(found => { if (found) { shared.checked = true; shared.disabled = true; } }).catch(() => null);
-    show(el("div", { class: "signin" }, el("form", {
+    const board = el("div");
+    fillBoard(board, cache.get("board"));
+    refreshBoard(board);
+    show(board, el("div", { class: "signin" }, el("form", {
       class: "card stack", onsubmit: async e => {
         e.preventDefault();
         const address = email.value.trim().toLowerCase();
@@ -335,6 +339,56 @@
       el("label", { class: "tick" }, shared, "Shared computer — sign out after 30 minutes"), go,
       message ? errorLine(message) : null), signInGuide()));
     email.focus();
+  }
+
+  // ---------------------------------------------- notices and suspensions
+  //
+  // Set in the Admin app's Settings (Nitsan, 2026-12-08). Their times are the
+  // lab's wall clock, and this page decides what is on by its own clock.
+
+  const wallTime = stamp => stamp ? new Date(stamp) : null;
+  const isOn = x => (!x.from || wallTime(x.from) <= new Date()) && (!x.until || new Date() < wallTime(x.until));
+
+  function fillBoard(slot, notices) {
+    const on = (notices || []).filter(isOn);
+    slot.replaceChildren(...(on.length ? [el("div", { class: "card board", role: "status" },
+      on.map(n => el("p", {}, n.text)))] : []));
+  }
+
+  // Before sign-in the notices come by a call of their own - in the
+  // background, with a key of its own, at most every five minutes.
+  let boardAsked = 0;
+  async function refreshBoard(slot) {
+    if (Date.now() - boardAsked < 300000) return;
+    boardAsked = Date.now();
+    try {
+      const reply = await send({ type: "notices" }, await Seal.newBrowserKey());
+      if (!reply.ok) return;
+      cache.set("board", reply.data.notices);
+      if (slot.isConnected) fillBoard(slot, reply.data.notices);
+    } catch (e) {
+      boardAsked = 0;                 // the board is not worth an error on the page
+    }
+  }
+
+  // A suspended service never stops an order: it is said once, when the order
+  // is opened. `lab` narrows it to one lab; without, any lab's is said.
+  const warned = new Set();
+  const SOON = 7 * 86400000;
+  function warnSuspended(service, lab) {
+    const list = ((state.me || {}).suspensions || []).filter(s =>
+      (s.service === "all" || s.service === service) && (!lab || !s.lab || s.lab === lab)
+      && !warned.has(s.id) && (!s.until || new Date() < wallTime(s.until))
+      && (!s.from || wallTime(s.from) - new Date() < SOON));
+    if (!list.length) return;
+    list.forEach(s => warned.add(s.id));
+    // Only Nitsan's own words, as written in Settings (2026-12-08).
+    const dlg = el("dialog", { class: "popup", role: "alertdialog" },
+      list.map(s => el("p", { class: "msg" }, s.message)),
+      el("form", { method: "dialog" }, el("button", { class: "primary" }, "OK")));
+    dlg.addEventListener("close", () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
   }
 
   // The short user guide beside the sign-in box (Nitsan, 2026-12-07); the full
@@ -441,8 +495,11 @@
     const approved = me.groups.filter(g => g.status === "approved" && isOpen(g));
     const invitations = me.invitations || [];
 
+    const board = el("div");
+    fillBoard(board, me.notices);
     show(
       message ? errorLine(message) : null,
+      board,
       el("div", { class: "grid" },
         el("div", {},
           approved.length ? orderTiles() : null,
@@ -1418,6 +1475,7 @@
       from = pick = null;
     }
     setTab("New order");
+    warnSuspended("sanger");
     if (!state.tubes) {
       const reply = await call("tubes", {}, "");
       if (!reply) return;
@@ -1591,6 +1649,7 @@
   // Three ways in, each to a page of its own: Sanger sequencing, Sample QC,
   // and booking an instrument (Nitsan, 2026-10-18).
   function orderTiles() {
+    warned.clear();
     const instruments = [...new Set((state.me.instruments || []).map(i => i.kind || i.short))].join(" · ");
     const tile = (title, what, fn) => el("button", { class: "tile", onclick: fn },
       el("b", {}, title), el("span", { class: "muted small" }, what));
@@ -1607,6 +1666,7 @@
 
   function renderQcForm(message, from, pick) {
     setTab("New order");
+    warnSuspended("sample_qc");
     const rules = state.me.qc;
     const L = rules.labels;
     const { groups, group, budget, fillBudgets } = groupAndBudget(from || pick);
@@ -1616,6 +1676,7 @@
     const was = (from && from.qc) || {};
     const lab = el("select", { required: true },
       rules.labs.map(x => el("option", { value: x, selected: was.lab === x }, x)));
+    lab.addEventListener("change", () => warnSuspended("sample_qc", lab.value));
     const qubit = choice(["No", "Yes"], was.qubit ? "Yes" : "No");
     const qubitKit = choice([""].concat(rules.qubit_kits), was.qubit_kit || "");
     const ts = choice(["No", "Yes"], was.tapestation ? "Yes" : "No");
@@ -1920,6 +1981,7 @@
     if (!all.length) return renderNewOrder();
     const p = pick || {};
     const chosen = all.find(i => i.id === p.instrument) || all[0];
+    warnSuspended(chosen.kind || chosen.short, chosen.where);
     const start = weekStart(p.start || ymd(new Date()));
     if (!week || week.instrument !== chosen.id || week.start !== start) {
       const reply = await call("instrument_week", { instrument: chosen.id, start }, "");
