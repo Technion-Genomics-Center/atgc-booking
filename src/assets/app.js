@@ -351,8 +351,10 @@
 
   function fillBoard(slot, notices) {
     const on = (notices || []).filter(isOn);
-    slot.replaceChildren(...(on.length ? [el("div", { class: "card board", role: "status" },
-      on.map(n => el("p", {}, n.text)))] : []));
+    // Always there, empty or not (Nitsan, 2026-12-08): people learn where to look.
+    slot.replaceChildren(el("div", { class: "card board" + (on.length ? " on" : ""), role: "status" },
+      el("h3", {}, "Notices"),
+      on.length ? on.map(n => el("p", {}, n.text)) : el("p", { class: "muted" }, "—")));
   }
 
   // Before sign-in the notices come by a call of their own - in the
