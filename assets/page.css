@@ -298,3 +298,12 @@ table.week .on { background: rgba(29, 165, 255, .07); }
 /* "Orders" with the results folder beside it. */
 .orders-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .orders-head h2 { margin-bottom: 8px; }
+
+/* Notices from the Admin app's Settings, and a suspended service (2026-12-08). */
+.board { border-left: 4px solid var(--c); background: #fff3ec; }
+.board p { margin: 0 0 6px; white-space: pre-wrap; line-height: 1.5; }
+.board p:last-child { margin: 0; }
+dialog.popup { border: 0; border-radius: var(--radius); box-shadow: var(--shadow); padding: 20px 24px; max-width: 460px; }
+dialog.popup::backdrop { background: rgba(17, 41, 84, .35); }
+dialog.popup .msg { white-space: pre-wrap; line-height: 1.5; margin-top: 0; }
+dialog.popup form { text-align: right; margin: 0; }
