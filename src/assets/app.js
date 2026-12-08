@@ -374,12 +374,14 @@
   }
 
   // A suspended service never stops an order: it is said once, when the order
-  // is opened. `lab` narrows it to one lab; without, any lab's is said.
+  // is opened. `service` is a key or several - an instrument is suspended by
+  // its kind or by itself (2026-12-08). `lab` narrows it to one lab; without,
+  // any lab's is said.
   const warned = new Set();
   const SOON = 7 * 86400000;
   function warnSuspended(service, lab) {
     const list = ((state.me || {}).suspensions || []).filter(s =>
-      (s.service === "all" || s.service === service) && (!lab || !s.lab || s.lab === lab)
+      (s.service === "all" || [].concat(service).includes(s.service)) && (!lab || !s.lab || s.lab === lab)
       && !warned.has(s.id) && (!s.until || new Date() < wallTime(s.until))
       && (!s.from || wallTime(s.from) - new Date() < SOON));
     if (!list.length) return;
@@ -1983,7 +1985,7 @@
     if (!all.length) return renderNewOrder();
     const p = pick || {};
     const chosen = all.find(i => i.id === p.instrument) || all[0];
-    warnSuspended(chosen.kind || chosen.short, chosen.where);
+    warnSuspended([chosen.kind || chosen.short, chosen.id], chosen.where);
     const start = weekStart(p.start || ymd(new Date()));
     if (!week || week.instrument !== chosen.id || week.start !== start) {
       const reply = await call("instrument_week", { instrument: chosen.id, start }, "");
