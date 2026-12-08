@@ -353,7 +353,7 @@
     const on = (notices || []).filter(isOn);
     // Always there, empty or not (Nitsan, 2026-12-08): people learn where to look.
     slot.replaceChildren(el("div", { class: "card board" + (on.length ? " on" : ""), role: "status" },
-      el("h3", {}, "Notices"),
+      el("h2", {}, "Notices"),
       on.length ? on.map(n => el("p", {}, n.text)) : el("p", { class: "muted" }, "—")));
   }
 
