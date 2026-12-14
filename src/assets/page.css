@@ -309,3 +309,21 @@ dialog.popup { border: 0; border-radius: var(--radius); box-shadow: var(--shadow
 dialog.popup::backdrop { background: rgba(17, 41, 84, .35); }
 dialog.popup .msg { white-space: pre-wrap; line-height: 1.5; margin-top: 0; }
 dialog.popup form { text-align: right; margin: 0; }
+
+/* ── required fields: a star while the field is required (the bench, 2026-12-14) */
+.star { display: none; color: var(--c); margin-left: 3px; font-weight: 700; }
+th .star,
+label:has(:required:not(:disabled):not([hidden])) > .label-text > .star { display: inline; }
+
+/* ── my orders: one row an order, its lines under its number (2026-12-14) */
+.order-list { padding-top: 4px; padding-bottom: 4px; }
+.order-row { border-bottom: 1px solid var(--soft-line); padding: 8px 0; }
+.order-row:last-child { border-bottom: 0; }
+.order-row .order-head { gap: 10px; }
+button.order-no {
+  font: 500 15px var(--mono); color: var(--navy); background: none; border: 0;
+  padding: 2px 4px 2px 0; cursor: pointer;
+}
+button.order-no::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--faint); transition: transform .15s; }
+button.order-no.open::before { transform: rotate(90deg); }
+.order-detail { padding: 4px 0 6px; }

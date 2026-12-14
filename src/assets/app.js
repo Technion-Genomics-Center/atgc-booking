@@ -50,6 +50,24 @@
   // replaceChildren turns a null into the text "null", so empty slots go first.
   function show(...nodes) {
     app.replaceChildren(...nodes.flat().filter(n => n instanceof Node));
+    markRequired(app);
+  }
+
+  // Required fields carry a star, as they did in Bookitlab (the bench,
+  // 2026-12-14). Every label gets one; the stylesheet shows it only while
+  // the field inside is required, so a field that stops being required
+  // loses it by itself.
+  function markRequired(root) {
+    for (const label of root.querySelectorAll("label")) {
+      if (label.querySelector(".star") || !label.querySelector("input, select, textarea")) continue;
+      // Text and star in one span: a label lays its parts out as a column.
+      const text = [...label.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+      if (text) text.replaceWith(el("span", { class: "label-text" }, text.textContent, star()));
+    }
+  }
+
+  function star() {
+    return el("span", { class: "star", "aria-hidden": "true" }, "*");
   }
 
   function errorLine(text) {
@@ -647,6 +665,7 @@
   // order's, and the rest belongs to a placed order.
   const FORM_HEADS = ["Template source", "Template name", "Template label", SIZE, "Conc ng/ul",
     "Primer source", "Primer name", "Primer label", ""];
+  const REQUIRED_HEADS = ["Template name", "Primer name"];
 
   // Sample QC: DNA/RNA quality and quantity on the Qubit, the TapeStation or
   // both, ordered like Sanger (Nitsan, 2026-10-18). Its choices are the public
@@ -728,6 +747,12 @@
     return box;
   }
 
+  // Orders open to their lines, one at a time or several; which are open is
+  // kept while the page is (the bench, 2026-12-14: a big order took a page).
+  const openOrders = new Set();
+
+  // One row an order, newest first: its number, where it is and what can be
+  // done with it. The lines open under the number, as Bookitlab showed them.
   function renderOrderList() {
     const data = state.orders;
     const box = el("div", { id: "orders" });
@@ -735,27 +760,18 @@
       box.append(el("p", { class: "muted small" }, "…"));
       return box;
     }
-    const all = [...data.mine.map(o => [o, true]), ...data.group.map(o => [o, false])];
+    const all = [...data.mine.map(o => [o, true]), ...data.group.map(o => [o, false])]
+      .sort((x, y) => Number(y[0].order_id) - Number(x[0].order_id));
     if (!all.length) {
       box.append(el("p", { class: "muted small" }, "—"));
       return box;
     }
+    const list = el("div", { class: "card order-list" });
     for (const [order, mine] of all) {
       const qc = order.service === QC;
       const printable = !qc && (order.status === "new" || order.status === "started");
-      box.append(el("div", { class: "card" },
-        el("div", { class: "order-head" },
-          el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
-          el("span", { class: "muted small" }, order.group_name + (mine ? "" : " · " + order.by)
-            + (qc && order.qc ? " · Sample QC · " + order.qc.lab : "")),
-          el("span", { class: "muted small" }, (order.created_at || "").replace("T", " ").slice(0, 16)),
-          el("span", { class: "grow" }),
-          printable ? el("button", { onclick: () => renderLabels(order) }, "Print labels") : null,
-          mine ? el("button", { class: "link", onclick: () => renderOrderForm(null, order) }, "Repeat") : null,
-          mine && order.status === "new"
-            ? el("button", { class: "link", onclick: () => cancelOrder(order.order_id) }, "Cancel")
-            : null),
+      const id = order.order_id;
+      const detail = el("div", { class: "order-detail", hidden: !openOrders.has(id) },
         steps(order.status, order.service),
         qc ? sampleTable(order, l => [el("td", { class: "comment" }, l.remarks || "")], ["Comment"]) :
         el("div", { class: "table-wrap" }, el("table", { class: "lines" },
@@ -769,8 +785,39 @@
             el("td", { class: "comment" }, l.remarks || "")))))),
         order.staff_remarks ? el("p", { class: "small" }, el("b", {}, "Lab: "), order.staff_remarks) : null,
         mine ? orderRemark(order) : (order.remarks
-          ? el("p", { class: "muted small" }, order.remarks) : null)));
+          ? el("p", { class: "muted small" }, order.remarks) : null));
+      const toggle = el("button", {
+        class: "order-no" + (detail.hidden ? "" : " open"), "aria-expanded": String(!detail.hidden),
+        onclick: () => {
+          detail.hidden = !detail.hidden;
+          toggle.classList.toggle("open", !detail.hidden);
+          toggle.setAttribute("aria-expanded", String(!detail.hidden));
+          if (detail.hidden) openOrders.delete(id); else openOrders.add(id);
+        },
+      }, "#" + id);
+      const count = order.lines.length;
+      list.append(el("div", { class: "order-row" },
+        el("div", { class: "order-head" },
+          toggle,
+          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
+          el("span", { class: "small" }, qc ? "Sample QC" + (order.qc ? " · " + order.qc.lab : "") : order.service_name),
+          el("span", { class: "muted small" }, count + (count === 1 ? " sample" : " samples")),
+          el("span", { class: "muted small" }, order.group_name + (mine ? "" : " · " + order.by)),
+          el("span", { class: "muted small" }, (order.created_at || "").replace("T", " ").slice(0, 16)),
+          el("span", { class: "grow" }),
+          printable ? el("button", { onclick: () => renderLabels(order) }, "Print labels") : null,
+          // Until its labels are printed the order is still the researcher's
+          // to change (the bench, 2026-12-14).
+          mine && !qc && order.status === "new"
+            ? el("button", { class: "link", onclick: () => renderOrderForm(null, null, null, order) }, "Edit")
+            : null,
+          mine ? el("button", { class: "link", onclick: () => renderOrderForm(null, order) }, "Repeat") : null,
+          mine && order.status === "new"
+            ? el("button", { class: "link", onclick: () => cancelOrder(id) }, "Cancel")
+            : null),
+        detail));
     }
+    box.append(list);
     return box;
   }
 
@@ -1472,7 +1519,19 @@
 
   // ----------------------------------------------------------------- order
 
-  async function renderOrderForm(message, from, pick) {
+  async function renderOrderForm(message, from, pick, editing) {
+    // An order being changed fills the form as a repeat does - but the tubes
+    // it brought are still the researcher's own to rename and re-measure, so
+    // they come back as typed, not picked (the bench, 2026-12-14).
+    if (editing) {
+      const typed = t => t.new ? { name: t.name, size: t.size, concentration: t.concentration } : t;
+      from = Object.assign({}, editing, {
+        lines: editing.lines.map(l => Object.assign({}, l, {
+          template: typed(l.template),
+          primer: l.primer.source === "Core" ? l.primer : typed(l.primer),
+        })),
+      });
+    }
     // Sample QC has a form of its own; switching service switches form.
     if ((from && from.service === QC) || (pick && pick.service === QC)) {
       if (state.me.qc) return renderQcForm(message, from, pick);
@@ -1491,7 +1550,7 @@
     // every line of the order runs it.
     const service = serviceSelect((from || pick || {}).service);   // Sanger's own
     const sizeHead = el("th", {});
-    const setSizeHead = () => { sizeHead.textContent = sizeLabel(service.value); };
+    const setSizeHead = () => { sizeHead.replaceChildren(sizeLabel(service.value), star()); };
     service.addEventListener("change", setSizeHead);
     setSizeHead();
 
@@ -1500,6 +1559,7 @@
     if (from) from.lines.forEach(l => addRow(l));
     else addRow();
     const remarks = el("textarea", { rows: "3", maxlength: "1000" });
+    if (editing) remarks.value = editing.remarks || "";
 
     // An order being typed is kept in this browser as it is written (the
     // bench, 2026-09-23), so a closed tab or a stray click costs nothing. It
@@ -1508,6 +1568,7 @@
       key: "atgc-order-draft",
       read: () => { try { return JSON.parse(localStorage.getItem(draft.key) || "null"); } catch (e) { return null; } },
       save: () => {
+        if (editing) return;            // a placed order is not a draft
         try {
           localStorage.setItem(draft.key, JSON.stringify({
             service: service.value, group_id: group.value, budget: budget.value,
@@ -1558,20 +1619,24 @@
       class: "card", onsubmit: async e => {
         e.preventDefault();
         const lines = [...body.children].map(tr => tr.readLine(service.value));
-        const reply = await call("place_order", { group_id: group.value, budget: budget.value, lines, remarks: remarks.value }, "");
+        const args = { group_id: group.value, budget: budget.value, lines, remarks: remarks.value };
+        const reply = editing
+          ? await call("edit_order", Object.assign({ order_id: editing.order_id }, args), "")
+          : await call("place_order", args, "");
         if (!reply) return;
         if (!reply.ok) {
           const err = document.getElementById("form-error");
           err.replaceChildren(document.createTextNode(reply.error));
           return;
         }
-        draft.clear();
+        if (!editing) draft.clear();
         setOrders(reply.data);
+        if (editing) openOrders.add(editing.order_id);
         renderHome();
       },
       oninput: () => draft.save(),
       onchange: () => draft.save(),
-    }, el("h2", {}, "New Sanger order"),
+    }, el("h2", {}, editing ? "Order #" + editing.order_id : "New Sanger order"),
       el("div", { class: "row" }, el("label", {}, "Service", service),
         el("label", {}, "Group", group), el("label", {}, "Budget", budget),
         el("span", { class: "grow" }),
@@ -1579,7 +1644,8 @@
           ? el("a", { class: "button", href: state.me.core_primers_url, target: "_blank", rel: "noopener" }, "Core primers")
           : null),
       el("div", { class: "table-wrap", style: "margin-top:12px" }, el("table", { class: "lines form" },
-        el("thead", {}, el("tr", {}, FORM_HEADS.map(h => h === SIZE ? sizeHead : el("th", {}, h)))),
+        el("thead", {}, el("tr", {}, FORM_HEADS.map(h => h === SIZE ? sizeHead
+          : el("th", {}, h, REQUIRED_HEADS.includes(h) ? star() : null)))),
         body)),
       el("div", { class: "row", style: "margin-top:8px" },
         el("button", { type: "button", onclick: () => addRow() }, "Add a row"),
@@ -1589,7 +1655,7 @@
         file),
       el("label", { style: "margin-top:12px" }, "Comments", remarks),
       el("div", { class: "row", style: "margin-top:10px" },
-        el("button", { class: "primary", type: "submit" }, "Place order"),
+        el("button", { class: "primary", type: "submit" }, editing ? "Save" : "Place order"),
         el("button", { type: "button", class: "link", onclick: () => renderHome() }, "Back"),
         saved ? el("button", {
           type: "button", class: "link",
@@ -2246,7 +2312,9 @@
 
   function lineRow(from, service) {
     const templateLabel = el("td", { class: "muted" });
-    const size = el("input", { inputmode: "numeric" });
+    // Required (the bench, 2026-12-14): disabled - and so not asked - when
+    // the template is one of the researcher's own, its length on record.
+    const size = el("input", { inputmode: "numeric", required: true });
     const conc = el("input", { inputmode: "decimal" });
     let wasPicked = false;
     const template = tubePicker("template", templateLabel, tube => {
