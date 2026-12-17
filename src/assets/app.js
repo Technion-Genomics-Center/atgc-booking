@@ -1080,6 +1080,8 @@
           el("span", { class: "muted small" }, order.group_name + " · " + (order.by || "") + " · " + (order.by_email || "")),
           el("span", { class: "muted small" }, "Budget " + (order.budget || "")),
           el("span", { class: "grow" }),
+          order.status === "new" && order.service !== QC
+            ? el("button", { onclick: () => renderStaffEdit(order, filters) }, "Edit") : null,
           open ? el("button", {
             onclick: () => { if (confirm("Cancel order #" + order.order_id + "?")) act("staff_cancel", {}); },
           }, "Cancel order") : null,
@@ -1106,6 +1108,90 @@
                   l.status === "Skip" ? "Unskip" : "Skip")
                 : null))))))),
         order.remarks ? el("p", { class: "muted small" }, order.remarks) : null));
+  }
+
+  // Staff change a new order for the researcher, before its labels are
+  // printed (Nitsan, 2026-12-17): names, sizes, primers, lines in or out. A
+  // tube nothing was changed on is kept; one changed is a new tube with what
+  // the old one had. The bench's note and Skip stay on a line it keeps.
+  function renderStaffEdit(order, filters, message, typed) {
+    setTab("Admin");
+    const plain = v => (v === null || v === undefined) ? "" : String(v);
+    const old = {};
+    order.lines.forEach(l => { old[l.line_id] = l; });
+    const rows = typed || order.lines.map(l => ({
+      from: l.line_id, service: l.service, template: l.template.name || "",
+      size: plain(l.template.size), conc: plain(l.template.concentration),
+      core: l.primer.label === "N/A" ? (l.primer.name || "") : "",
+      primer: l.primer.label === "N/A" ? "" : (l.primer.name || ""), remove: false,
+    }));
+    const sanger = state.me.services.filter(x => x.id !== QC);
+    const blank = () => ({ from: "", service: rows.length ? rows[rows.length - 1].service : sanger[0].id,
+      template: "", size: "", conc: "", primer: "", core: "", remove: false });
+    if (!typed) rows.push(blank());
+    const input = (row, key, attrs) => {
+      const box = el("input", Object.assign({ value: row[key] }, attrs || {}));
+      box.addEventListener("input", () => { row[key] = box.value.trim(); });
+      return box;
+    };
+    const select = (row, key, options) => {
+      const box = el("select", {}, options.map(([value, name]) => el("option", { value, selected: value === row[key] }, name)));
+      box.addEventListener("change", () => { row[key] = box.value; });
+      return box;
+    };
+    const tube = (was, name, attrs) => {
+      if (was && was.tube_id && name === (was.name || "")
+          && Object.keys(attrs).every(k => plain((was.attrs || {})[k]) === attrs[k])) return { tube_id: was.tube_id };
+      return { name, attrs: Object.assign({}, (was && was.attrs) || {}, attrs), new: true };
+    };
+    const save = async () => {
+      const lines = rows.filter(r => !r.remove && (r.from || r.template || r.primer || r.core)).map(r => {
+        const was = old[r.from] || {};
+        const primer = was.primer && was.primer.label !== "N/A" ? was.primer : null;
+        return {
+          from: r.from, service: r.service,
+          template: tube(was.template, r.template, { insert_length: r.size, concentration: r.conc }),
+          primer: r.core ? { core: r.core } : tube(primer, r.primer, {}),
+        };
+      });
+      const reply = await call("staff_edit_order", { order_id: order.order_id, lines }, "");
+      if (!reply) return;
+      if (!reply.ok) return renderStaffEdit(order, filters, reply.error, rows);
+      renderStaffOrder(order.order_id, null, filters, reply.data.order);
+    };
+    const cores = [["", ""]].concat((state.me.core_primers || []).map(c => [c, c]));
+    const body = el("tbody", {});
+    const draw = () => {
+      body.replaceChildren(...rows.map(r => {
+        const gone = el("input", { type: "checkbox", checked: r.remove });
+        gone.addEventListener("change", () => { r.remove = gone.checked; });
+        return el("tr", {},
+          el("td", {}, r.from),
+          el("td", {}, select(r, "service", sanger.map(x => [x.id, x.name]))),
+          el("td", {}, input(r, "template", { maxlength: "120" })),
+          el("td", {}, input(r, "size", { inputmode: "decimal", size: "6" })),
+          el("td", {}, input(r, "conc", { inputmode: "decimal", size: "6" })),
+          el("td", {}, input(r, "primer", { maxlength: "120" })),
+          el("td", {}, select(r, "core", cores)),
+          el("td", {}, r.from ? gone : null));
+      }));
+    };
+    draw();
+    show(staffTabs("Sanger Orders"),
+      message ? errorLine(message) : null,
+      el("div", { class: "card" },
+        el("div", { class: "row" },
+          el("strong", {}, "#" + order.order_id),
+          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
+          el("span", { class: "muted small" }, order.group_name + " · " + (order.by || ""))),
+        el("div", { class: "table-wrap", style: "margin-top:10px" }, el("table", { class: "lines" },
+          el("thead", {}, el("tr", {}, ["Line", "Service", "Template", "Size (bps)", "Conc", "Primer", "Core primer", "Remove"]
+            .map(h => el("th", {}, h)))),
+          body)),
+        el("div", { class: "row", style: "margin-top:10px" },
+          el("button", { class: "primary", onclick: save }, "Save"),
+          el("button", { onclick: () => { rows.push(blank()); draw(); } }, "Add line"),
+          el("button", { class: "link", onclick: () => renderStaffOrder(order.order_id, null, filters) }, "Back"))));
   }
 
   // ------------------------------------------------------------ Sample QC
