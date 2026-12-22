@@ -1610,7 +1610,8 @@
     // it brought are still the researcher's own to rename and re-measure, so
     // they come back as typed, not picked (the bench, 2026-12-14).
     if (editing) {
-      const typed = t => t.new ? { name: t.name, size: t.size, concentration: t.concentration } : t;
+      // `brought`, not `new`: a ready2go tube has no label but is the order's own.
+      const typed = t => (t.brought || t.new) ? { name: t.name, size: t.size, concentration: t.concentration } : t;
       from = Object.assign({}, editing, {
         lines: editing.lines.map(l => Object.assign({}, l, {
           template: typed(l.template),
