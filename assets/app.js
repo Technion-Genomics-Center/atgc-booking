@@ -661,9 +661,14 @@
   const sizeLabel = service => (service || "").includes("pcr")
     ? "Amplicon size (bps)" : "Seq length (bps)";
 
+  // The template's concentration is required for PCR and plasmid, not ready2go
+  // (Nitsan, 2026-12-22).
+  const CONC = "Conc ng/ul";
+  const needsConc = service => service === "sanger_pcr" || service === "sanger_plasmid";
+
   // The new-order table: no id, status or service - the service is the
   // order's, and the rest belongs to a placed order.
-  const FORM_HEADS = ["Template source", "Template name", "Template label", SIZE, "Conc ng/ul",
+  const FORM_HEADS = ["Template source", "Template name", "Template label", SIZE, CONC,
     "Primer source", "Primer name", "Primer label", ""];
   const REQUIRED_HEADS = ["Template name", "Primer name"];
 
@@ -1636,10 +1641,17 @@
     // One service to an order (the bench, 2026-09-23): chosen here, once, and
     // every line of the order runs it.
     const service = serviceSelect((from || pick || {}).service);   // Sanger's own
+    if (editing) service.dataset.editing = "1";
     const sizeHead = el("th", {});
     const setSizeHead = () => { sizeHead.replaceChildren(sizeLabel(service.value), star()); };
     service.addEventListener("change", setSizeHead);
     setSizeHead();
+    const concHead = el("th", {});
+    const setConcHead = () => {
+      concHead.replaceChildren(CONC, needsConc(service.value) && !editing ? star() : "");
+    };
+    service.addEventListener("change", setConcHead);
+    setConcHead();
 
     const body = el("tbody");
     const addRow = from => body.append(lineRow(from, service));
@@ -1731,7 +1743,7 @@
           ? el("a", { class: "button", href: state.me.core_primers_url, target: "_blank", rel: "noopener" }, "Core primers")
           : null),
       el("div", { class: "table-wrap", style: "margin-top:12px" }, el("table", { class: "lines form" },
-        el("thead", {}, el("tr", {}, FORM_HEADS.map(h => h === SIZE ? sizeHead
+        el("thead", {}, el("tr", {}, FORM_HEADS.map(h => h === SIZE ? sizeHead : h === CONC ? concHead
           : el("th", {}, h, REQUIRED_HEADS.includes(h) ? star() : null)))),
         body)),
       el("div", { class: "row", style: "margin-top:8px" },
@@ -2402,7 +2414,11 @@
     // Required (the bench, 2026-12-14): disabled - and so not asked - when
     // the template is one of the researcher's own, its length on record.
     const size = el("input", { inputmode: "numeric", required: true });
-    const conc = el("input", { inputmode: "decimal" });
+    // Not asked when an order is changed - one placed before the rule is
+    // edited as it was (Nitsan, 2026-12-22): the form flags its service select.
+    const concNeeded = () => needsConc(service.value) && !service.dataset.editing;
+    const conc = el("input", { inputmode: "decimal", required: concNeeded() });
+    service.addEventListener("change", () => { conc.required = concNeeded(); });
     let wasPicked = false;
     const template = tubePicker("template", templateLabel, tube => {
       // A tube of yours already has its size and concentration on record.
