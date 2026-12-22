@@ -665,6 +665,10 @@
   // (Nitsan, 2026-12-22).
   const CONC = "Conc ng/ul";
   const needsConc = service => service === "sanger_pcr" || service === "sanger_plasmid";
+  // A hard rule from this minute on: an order placed before it is edited as
+  // it was (the server's CONC_RULE_FROM).
+  const CONC_RULE_FROM = "2026-12-22T10:15";
+  const isBlank = v => v == null || v === "";
 
   // The new-order table: no id, status or service - the service is the
   // order's, and the rest belongs to a placed order.
@@ -1649,7 +1653,7 @@
     // One service to an order (the bench, 2026-09-23): chosen here, once, and
     // every line of the order runs it.
     const service = serviceSelect((from || pick || {}).service);   // Sanger's own
-    if (editing) service.dataset.editing = "1";
+    if (editing && (editing.created_at || "") < CONC_RULE_FROM) service.dataset.editing = "1";
     const sizeHead = el("th", {});
     const setSizeHead = () => { sizeHead.replaceChildren(sizeLabel(service.value), star()); };
     service.addEventListener("change", setSizeHead);
@@ -2412,7 +2416,10 @@
         input.value = typed;
         check();
       },
-      read: extra => picked ? { tube_id: picked.tube_id }
+      read: extra => picked
+        ? Object.assign({ tube_id: picked.tube_id },
+          extra && !isBlank(extra.concentration) && isBlank(picked.concentration)
+            ? { attrs: { concentration: extra.concentration } } : {})
         : Object.assign({ name: input.value, attrs: extra }, mode === "new" ? { new: true } : {}),
     };
   }
@@ -2429,8 +2436,10 @@
     service.addEventListener("change", () => { conc.required = concNeeded(); });
     let wasPicked = false;
     const template = tubePicker("template", templateLabel, tube => {
-      // A tube of yours already has its size and concentration on record.
-      size.disabled = conc.disabled = !!tube;
+      // A tube of yours already has its size and concentration on record -
+      // one that has no concentration is asked for it.
+      size.disabled = !!tube;
+      conc.disabled = !!tube && !isBlank(tube.concentration);
       if (tube) {
         size.value = tube.size == null ? "" : tube.size;
         conc.value = tube.concentration == null ? "" : tube.concentration;
