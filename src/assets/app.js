@@ -920,8 +920,16 @@
     const done = await Dymo.print(pairs.map(([order, t]) => ({
       label: t.label || "", name: t.name || "", pi: order.pi_name || "",
       date: dateOf(order.created_at),
-    }))).catch(() => false);
-    if (!done) printSheet(pairs);
+    }))).catch(e => e);
+    if (done === true) return;
+    // A DYMO that answered but refused the label: say why. The browser's own
+    // printing goes to the DYMO's default label size and prints badly
+    // (2026-12-22, order 900030 at the label station).
+    if (done instanceof Error) {
+      window.alert("The label printer did not print:\n" + (done.name === "AbortError" ? "no answer" : done.message));
+      return;
+    }
+    printSheet(pairs);
   }
 
   // One sticker per page, for any mix of orders: [[order, tube], ...].
