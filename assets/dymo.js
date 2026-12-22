@@ -40,8 +40,11 @@
       signal: stop.signal,
     }).then(function (r) {
       clearTimeout(timer);
-      if (!r.ok) throw new Error(op + " " + r.status);
-      return r.text();
+      if (r.ok) return r.text();
+      // DYMO Connect says why in the body: keep it, for the page to show.
+      return r.text().catch(function () { return ""; }).then(function (why) {
+        throw new Error(op + " " + r.status + (why ? ": " + why.slice(0, 300) : ""));
+      });
     });
   }
 
