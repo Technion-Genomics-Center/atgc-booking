@@ -18,8 +18,10 @@
   var SERVICE = "https://127.0.0.1:41951/DYMO/DLS/Printing/";
   var LABEL = "LWCS503";                    // 38 x 19 mm, the lab's tube labels
   var AREA = { x: 0.060000032, y: 0.045, w: 1.38, h: 0.675 };
-  var DATE_BOX = { x: 0.05, y: 0.10, w: 0.13, h: 0.61 };
-  var TEXT_BOX = { x: 0.19, y: 0.10, w: 1.23, h: 0.61 };
+  // 0.1 in lower than at first: at the label station the first line and the
+  // date's start came out cut at the top edge (Nitsan, 2026-12-22).
+  var DATE_BOX = { x: 0.05, y: 0.20, w: 0.13, h: 0.61 };
+  var TEXT_BOX = { x: 0.19, y: 0.20, w: 1.23, h: 0.61 };
   var SIZES = { label: 10.1, name: 7.9, pi: 7.9, date: 5.4 };
 
   var found = null;                         // the answer, asked for once
