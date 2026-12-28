@@ -521,6 +521,9 @@
     fillBoard(board, me.notices);
     show(
       message ? errorLine(message) : null,
+      // Always there, above the notices staff set (Nitsan, 2026-12-28).
+      el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, "Warning: "),
+        "data is saved on the Drive for one year. Please back up your files.")),
       board,
       el("div", { class: "grid" },
         el("div", {},
