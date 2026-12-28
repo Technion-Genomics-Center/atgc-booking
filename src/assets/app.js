@@ -524,6 +524,7 @@
       // Always there, above the notices staff set (Nitsan, 2026-12-28).
       el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, "Warning: "),
         "data is saved on the Drive for one year. Please back up your files.")),
+      expiredBudgets(approved),
       board,
       el("div", { class: "grid" },
         el("div", {},
@@ -552,6 +553,28 @@
               el("div", { class: "muted" }, "Concentrations, volumes and primers")),
             me.core_primers_url ? el("a", { href: me.core_primers_url, target: "_blank", rel: "noopener" }, "Core primers ↗") : null))),
     );
+  }
+
+  // A budget past its expiration date, told to everybody in the group (Nitsan,
+  // 2026-12-28). Whoever keeps the group's budgets gets the way to them.
+  function expiredBudgets(groups) {
+    return groups.flatMap(g => (g.budgets || []).filter(b => b.expired).map(b =>
+      el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, "Warning: "),
+        "budget " + b.code + " (" + g.name + ") has expired. ",
+        g.edit_budgets ? "Please " : "Please ask your lab manager to update the budget.",
+        g.edit_budgets ? el("button", { class: "link", type: "button", onclick: () => renderBudgets(g.group_id) }, "update the budget") : null,
+        g.edit_budgets ? "." : null))));
+  }
+
+  // Today by this computer's own calendar, as a date field wants it.
+  function isoToday() {
+    const d = new Date(), two = n => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
+  }
+
+  // A budget's expiration date is required wherever one is entered.
+  function expiryField(value) {
+    return el("input", { type: "date", required: true, min: isoToday(), value: value || "", "aria-label": "Expiration date" });
   }
 
   // Groups: invitations, your groups, and opening a new one.
@@ -589,20 +612,30 @@
     setTab("Groups");
     const g = (state.me.groups || []).find(x => x.group_id === groupId);
     if (!g) return renderGroups();
-    const act = async (what, code) => {
-      const reply = await call("budget", { do: what, group_id: groupId, code }, "");
+    const act = async (what, code, expires) => {
+      const reply = await call("budget", { do: what, group_id: groupId, code, expires }, "");
       if (!reply) return;
       if (!reply.ok) return renderBudgets(groupId, reply.error);
       setMe(reply.data);
       renderBudgets(groupId);
     };
-    const code = el("input", { maxlength: "40", placeholder: "Budget number" });
+    const code = el("input", { required: true, maxlength: "40", placeholder: "Budget number" });
+    const expires = expiryField();
+    const dateForm = b => {
+      const day = expiryField(b.expires);
+      day.style.width = "auto";
+      return el("form", { class: "row", onsubmit: e => { e.preventDefault(); act("expires", b.code, day.value); } },
+        day, el("button", { class: "link", type: "submit" }, "Save"),
+        b.expired ? el("span", { class: "status refused" }, "expired") : null);
+    };
     show(el("h2", {}, "Budgets · " + g.name),
       message ? errorLine(message) : null,
       el("div", { class: "card" },
-        g.budgets.length ? el("div", { class: "table-wrap" }, el("table", {}, el("tbody", {}, g.budgets.map(b =>
-          el("tr", {},
+        g.budgets.length ? el("div", { class: "table-wrap" }, el("table", {},
+          el("thead", {}, el("tr", {}, ["Budget", "Expires", "", ""].map(h => el("th", {}, h)))),
+          el("tbody", {}, g.budgets.map(b => el("tr", {},
             el("td", {}, el("b", {}, b.code)),
+            el("td", {}, dateForm(b)),
             el("td", {}, b.default ? el("span", { class: "status approved" }, "default")
               : el("button", { class: "link", onclick: () => act("default", b.code) }, "Make default")),
             el("td", {}, el("button", {
@@ -610,8 +643,8 @@
             }, "Retire"))))))) : el("p", { class: "muted" }, "—"),
         el("form", {
           class: "row", style: "margin-top:12px",
-          onsubmit: e => { e.preventDefault(); if (code.value.trim()) act("add", code.value.trim()); },
-        }, code, el("button", { class: "primary", type: "submit" }, "Add"),
+          onsubmit: e => { e.preventDefault(); if (code.value.trim()) act("add", code.value.trim(), expires.value); },
+        }, code, el("label", { class: "row" }, "Expires", expires), el("button", { class: "primary", type: "submit" }, "Add"),
           el("button", { type: "button", class: "link", onclick: () => renderGroups() }, "Back"))));
   }
 
@@ -1541,6 +1574,7 @@
         ((state.me && state.me.faculties) || []).map(x => el("option", { value: x }, x))),
       institute: el("input", { placeholder: "Institute or company" }),
       budget: el("input", { required: true }),
+      budget_expires: expiryField(),
     };
     // Technion groups have a faculty; other institutes only a name.
     const facultyLabel = el("label", {}, "Faculty", f.faculty);
@@ -1552,7 +1586,7 @@
     });
     const noBudget = el("input", { type: "checkbox" });
     noBudget.addEventListener("change", () => {
-      f.budget.required = !noBudget.checked; f.budget.disabled = noBudget.checked;
+      for (const x of [f.budget, f.budget_expires]) { x.required = !noBudget.checked; x.disabled = noBudget.checked; }
     });
     show(el("form", {
       class: "card stack", onsubmit: async e => {
@@ -1569,6 +1603,7 @@
       el("label", {}, "Group", f.name), el("label", {}, "PI", f.pi_name),
       el("label", {}, "Institute", f.institute_kind), facultyLabel, instituteLabel,
       el("label", {}, "Technion budget", f.budget),
+      el("label", {}, "Budget expiration date", f.budget_expires),
       el("label", { class: "tick" }, noBudget, "No Technion budget — billed by quote at the end of each month"),
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Open"),
         el("button", { type: "button", class: "link", onclick: () => renderHome() }, "Back")),
@@ -1778,6 +1813,31 @@
       el("p", { class: "error", id: "form-error", role: "alert" }, message || "")));
   }
 
+  // A new budget number and its expiration date, asked over the order form.
+  // Resolves to nothing when it is closed.
+  function askBudget() {
+    return new Promise(done => {
+      const code = el("input", { required: true, maxlength: "40" });
+      const expires = expiryField();
+      // Answered here and not on the dialog's "close" event, which a browser may
+      // hold back; that one is only for Esc.
+      const finish = given => { if (dlg.open) dlg.close(); dlg.remove(); done(given); };
+      const dlg = el("dialog", { class: "popup" }, el("form", {
+        class: "stack", style: "text-align:left",
+        onsubmit: e => {
+          e.preventDefault();
+          if (!code.value.trim()) return;
+          finish({ code: code.value.trim(), expires: expires.value });
+        },
+      }, el("label", {}, "Budget number", code), el("label", {}, "Expiration date", expires),
+        el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Add"),
+          el("button", { class: "link", type: "button", onclick: () => finish(null) }, "Cancel"))));
+      dlg.addEventListener("close", () => finish(null));
+      document.body.append(dlg);
+      dlg.showModal();
+    });
+  }
+
   // The order's group and budget, as every order form asks them.
   function groupAndBudget(from) {
     const groups = state.me.groups.filter(g => g.status === "approved" && isOpen(g));
@@ -1792,7 +1852,8 @@
         return;
       }
       budget.replaceChildren(...(g ? g.budgets : []).map(b =>
-        el("option", { value: b.code, selected: from && from.budget ? from.budget === b.code : b.default }, b.code)),
+        el("option", { value: b.code, selected: from && from.budget ? from.budget === b.code : b.default },
+          b.code + (b.expired ? " — expired" : ""))),
         // Budgets change, sometimes yearly: whoever keeps the group's adds one
         // here, without leaving the order (Nitsan, 2026-10-22).
         g && g.edit_budgets ? el("option", { value: ADD }, "Add a budget…") : null);
@@ -1800,9 +1861,10 @@
     group.addEventListener("change", fillBudgets);
     budget.addEventListener("change", async () => {
       if (budget.value !== ADD) return;
-      const code = (window.prompt("New budget number") || "").trim();
-      if (code) {
-        const reply = await call("budget", { do: "add", group_id: group.value, code }, "");
+      const added = await askBudget();
+      if (added) {
+        const code = added.code;
+        const reply = await call("budget", { do: "add", group_id: group.value, code, expires: added.expires }, "");
         if (reply && reply.ok) {
           setMe(reply.data);
           groups.splice(0, groups.length, ...state.me.groups.filter(x => x.status === "approved" && isOpen(x)));
