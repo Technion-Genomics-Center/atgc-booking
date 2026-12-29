@@ -269,9 +269,43 @@
   }
 
   // A PO-approved group: its results are sent once the purchase order is in.
-  function poNote() {
-    return el("span", {}, "Results are sent after the purchase order is received: ",
-      el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il"));
+  // It is uploaded to the order, by whoever placed it or a lab manager.
+  function poBox(order) {
+    const file = el("input", { type: "file", accept: ".pdf,.png,.jpg,.jpeg", "aria-label": "Purchase order" });
+    const problem = el("div", { class: "small", style: "color:var(--bad)" });
+    const button = el("button", { onclick: async () => {
+      if (!file.files[0]) { problem.textContent = "Choose the purchase order file."; return; }
+      button.disabled = true;
+      problem.textContent = "";
+      const sent = await sendFile("upload_po", file.files[0], "purchase order", { order_id: order.order_id });
+      button.disabled = false;
+      if (sent.error) { problem.textContent = sent.error; return; }
+      setOrders(sent.data);
+      renderHome();
+    } }, "Upload PO");
+    return el("div", { class: "card plain", style: "margin:12px 0" },
+      el("div", { class: "small" }, order.po_uploaded_at
+        ? "Purchase order uploaded " + order.po_uploaded_at.replace("T", " ").slice(0, 16) + ", pending ATGC approval. Results are sent once it is approved."
+        : "Results are sent after the purchase order is uploaded and approved by the ATGC."),
+      el("div", { class: "row" }, file, button), problem);
+  }
+
+  // A file sent in pieces. The answer to the last piece, or what went wrong.
+  async function sendFile(op, chosen, what, more) {
+    if (chosen.size > QUOTE_MAX) return { error: "The " + what + " is too large: at most 5 MB." };
+    const piece = state.me.qc_piece || 150000;
+    const bytes = new Uint8Array(await chosen.arrayBuffer());
+    const upload = randomId().replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+    for (let at = 0; ; at += piece) {
+      const part = bytes.subarray(at, at + piece);
+      let binary = "";
+      for (let i = 0; i < part.length; i += 8192) binary += String.fromCharCode(...part.subarray(i, i + 8192));
+      const last = at + piece >= bytes.length;
+      const reply = await call(op, { ...more, upload, name: chosen.name, offset: at, last, data: btoa(binary) }, "");
+      if (!reply) return { error: "The " + what + " did not arrive. Please try again." };
+      if (!reply.ok) return { error: reply.error };
+      if (last) return { data: reply.data };
+    }
   }
 
   function steps(status, service) {
@@ -826,7 +860,7 @@
       const id = order.order_id;
       const detail = el("div", { class: "order-detail", hidden: !openOrders.has(id) },
         steps(order.status, order.service),
-        order.needs_po && order.status !== "cancelled" ? el("p", { class: "small" }, poNote()) : null,
+        order.needs_po && order.status !== "cancelled" ? poBox(order) : null,
         qc ? sampleTable(order, l => [el("td", { class: "comment" }, l.remarks || "")], ["Comment"]) :
         el("div", { class: "table-wrap" }, el("table", { class: "lines" },
           el("thead", {}, el("tr", {}, lineHeads(order.service).map(h => el("th", {}, h)))),
@@ -1908,7 +1942,8 @@
   // and answers with the name the order takes it by, or why it could not.
   const QUOTE_MAX = 5 * 1024 * 1024;
   function quoteField(groups, group, kept, booking) {
-    const po = el("div", { class: "small", hidden: true }, poNote());
+    const po = el("div", { class: "small", hidden: true },
+      "The purchase order is uploaded to the order after it is placed. Results are sent once the ATGC approves it.");
     const file = kept || el("input", { type: "file", accept: ".pdf,.png,.jpg,.jpeg", "aria-label": "Quote" });
     const contact = () => el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il");
     const box = el("div", { class: "card plain", style: "margin:12px 0" },
@@ -1924,20 +1959,8 @@
       if (!needed()) return { quote: "" };
       const chosen = file.files[0];
       if (!chosen) return { error: "Orders can be placed only with a valid quote. Please contact nitsanf@technion.ac.il." };
-      if (chosen.size > QUOTE_MAX) return { error: "The quote is too large: at most 5 MB." };
-      const piece = state.me.qc_piece || 150000;
-      const bytes = new Uint8Array(await chosen.arrayBuffer());
-      const upload = randomId().replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
-      for (let at = 0; ; at += piece) {
-        const part = bytes.subarray(at, at + piece);
-        let binary = "";
-        for (let i = 0; i < part.length; i += 8192) binary += String.fromCharCode(...part.subarray(i, i + 8192));
-        const last = at + piece >= bytes.length;
-        const reply = await call("upload_quote", { upload, name: chosen.name, offset: at, last, data: btoa(binary) }, "");
-        if (!reply) return { error: "The quote did not arrive. Please try again." };
-        if (!reply.ok) return { error: reply.error };
-        if (last) return { quote: reply.data.quote };
-      }
+      const sent = await sendFile("upload_quote", chosen, "quote");
+      return sent.error ? sent : { quote: sent.data.quote };
     };
     return { box, file, send };
   }
