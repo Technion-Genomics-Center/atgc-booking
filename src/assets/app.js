@@ -525,7 +525,6 @@
       el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, "Warning: "),
         "data is saved on the Drive for one year. Please back up your files.")),
       expiredBudgets(approved),
-      quoteFirst(approved),
       board,
       el("div", { class: "grid" },
         el("div", {},
@@ -565,14 +564,6 @@
         g.edit_budgets ? "Please " : "Please ask your lab manager to update the budget.",
         g.edit_budgets ? el("button", { class: "link", type: "button", onclick: () => renderBudgets(g.group_id) }, "update the budget") : null,
         g.edit_budgets ? "." : null))));
-  }
-
-  // A group that needs a quote before it orders (Nitsan, 2026-12-29).
-  function quoteFirst(groups) {
-    return groups.filter(g => g.quote_first).map(g =>
-      el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, g.name + ": "),
-        "please ask for a quote before ordering. ",
-        el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il"))));
   }
 
   // Today by this computer's own calendar, as a date field wants it.
@@ -1613,7 +1604,7 @@
       el("label", {}, "Institute", f.institute_kind), facultyLabel, instituteLabel,
       el("label", {}, "Technion budget", f.budget),
       el("label", {}, "Budget expiration date", f.budget_expires),
-      el("label", { class: "tick" }, noBudget, "No Technion budget — billed by quote at the end of each month"),
+      el("label", { class: "tick" }, noBudget, "No Technion budget — a quote is uploaded with each order"),
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Open"),
         el("button", { type: "button", class: "link", onclick: () => renderHome() }, "Back")),
       message ? errorLine(message) : null));
@@ -1696,6 +1687,7 @@
       state.tubes = reply.ok ? reply.data.tubes : [];
     }
     const { groups, group, budget, fillBudgets } = groupAndBudget(from || pick);
+    const quote = quoteField(groups, group);
 
     // One service to an order (the bench, 2026-09-23): chosen here, once, and
     // every line of the order runs it.
@@ -1778,6 +1770,14 @@
         e.preventDefault();
         const lines = [...body.children].map(tr => tr.readLine(service.value));
         const args = { group_id: group.value, budget: budget.value, lines, remarks: remarks.value };
+        if (!editing) {
+          const sent = await quote.send();
+          if (sent.error) {
+            document.getElementById("form-error").replaceChildren(document.createTextNode(sent.error));
+            return;
+          }
+          args.quote = sent.quote;
+        }
         const reply = editing
           ? await call("edit_order", Object.assign({ order_id: editing.order_id }, args), "")
           : await call("place_order", args, "");
@@ -1801,6 +1801,7 @@
         state.me.core_primers_url
           ? el("a", { class: "button", href: state.me.core_primers_url, target: "_blank", rel: "noopener" }, "Core primers")
           : null),
+      editing ? null : quote.box,
       el("div", { class: "table-wrap", style: "margin-top:12px" }, el("table", { class: "lines form" },
         el("thead", {}, el("tr", {}, FORM_HEADS.map(h => h === SIZE ? sizeHead : h === CONC ? concHead
           : el("th", {}, h, REQUIRED_HEADS.includes(h) ? star() : null)))),
@@ -1856,16 +1857,12 @@
     const ADD = "\u0000add";
     const fillBudgets = () => {
       const g = groups.find(x => x.group_id === group.value) || groups[0];
-      if (g && g.quote_first) {
-        budget.replaceChildren(el("option", { value: "" }, "Quote needed before ordering"));
-        return;
-      }
       if (g && g.not_billed) {                     // ATGC's own group
         budget.replaceChildren(el("option", { value: "" }, "Not billed"));
         return;
       }
-      if (g && g.no_technion_budget && !g.budgets.length) {
-        budget.replaceChildren(el("option", { value: "" }, "Quote at month end"));
+      if (g && !g.budgets.length && (g.quote_first || g.no_technion_budget)) {
+        budget.replaceChildren(el("option", { value: "" }, g.quote_first ? "By quote" : "Quote at month end"));
         return;
       }
       budget.replaceChildren(...(g ? g.budgets : []).map(b =>
@@ -1895,6 +1892,42 @@
     });
     fillBudgets();
     return { groups, group, budget, fillBudgets };
+  }
+
+  // The quote a group outside the Technion uploads with its order or booking
+  // (Nitsan, 2026-12-29). Hidden for every other group. `send` puts the file up
+  // and answers with the name the order takes it by, or why it could not.
+  const QUOTE_MAX = 5 * 1024 * 1024;
+  function quoteField(groups, group, kept) {
+    const file = kept || el("input", { type: "file", accept: ".pdf,.png,.jpg,.jpeg", "aria-label": "Quote" });
+    const contact = () => el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il");
+    const box = el("div", { class: "card plain", style: "margin:12px 0" },
+      el("label", {}, "Quote", star(), file),
+      el("div", { class: "small" }, "Orders can be placed only with a valid quote. Please contact ", contact(), "."));
+    const needed = () => !!(groups.find(g => g.group_id === group.value) || {}).quote_first;
+    const show = () => { box.hidden = !needed(); };
+    group.addEventListener("change", show);
+    show();
+    const send = async () => {
+      if (!needed()) return { quote: "" };
+      const chosen = file.files[0];
+      if (!chosen) return { error: "Orders can be placed only with a valid quote. Please contact nitsanf@technion.ac.il." };
+      if (chosen.size > QUOTE_MAX) return { error: "The quote is too large: at most 5 MB." };
+      const piece = state.me.qc_piece || 150000;
+      const bytes = new Uint8Array(await chosen.arrayBuffer());
+      const upload = randomId().replace(/[^A-Za-z0-9]/g, "").slice(0, 32);
+      for (let at = 0; ; at += piece) {
+        const part = bytes.subarray(at, at + piece);
+        let binary = "";
+        for (let i = 0; i < part.length; i += 8192) binary += String.fromCharCode(...part.subarray(i, i + 8192));
+        const last = at + piece >= bytes.length;
+        const reply = await call("upload_quote", { upload, name: chosen.name, offset: at, last, data: btoa(binary) }, "");
+        if (!reply) return { error: "The quote did not arrive. Please try again." };
+        if (!reply.ok) return { error: reply.error };
+        if (last) return { quote: reply.data.quote };
+      }
+    };
+    return { box, file, send };
   }
 
   // Every service that can be ordered now - Sample QC only while the server
@@ -1937,6 +1970,7 @@
     const rules = state.me.qc;
     const L = rules.labels;
     const { groups, group, budget, fillBudgets } = groupAndBudget(from || pick);
+    const quote = quoteField(groups, group);
 
     const choice = (options, value) => el("select", {},
       options.map(o => el("option", { value: o, selected: o === value }, o)));
@@ -2154,7 +2188,13 @@
           return;
         }
         const samples = [...body.children].map(tr => tr.read());
+        const sent = await quote.send();
+        if (sent.error) {
+          document.getElementById("form-error").replaceChildren(document.createTextNode(sent.error));
+          return;
+        }
         const reply = await call("place_qc_order", {
+          quote: sent.quote,
           group_id: group.value, budget: budget.value, qc, samples, remarks: remarks.value,
           discarded_ok: discarded.checked,
         }, "");
@@ -2180,6 +2220,7 @@
         el("label", {}, "Lab", lab),
         el("span", { class: "grow" }),
         el("a", { class: "button", href: rules.guide_url, target: "_blank", rel: "noopener" }, "Kit options")),
+      quote.box,
       el("p", { class: "muted small" }, rules.note),
       el("div", { class: "row" }, field(L.qubit, qubit), qubitKitBox),
       el("div", { class: "row" }, field(L.tapestation, ts), tsTypeBox, tsKitBox, tsOtherBox),
@@ -2258,14 +2299,15 @@
     }
     if (state.orders) state.orders.bookings = week.mine;
     const again = (changes, msg, data) => renderBooking(msg || null, Object.assign({}, p, {
-      instrument: chosen.id, start, group_id: group.value, budget: budget.value,
+      instrument: chosen.id, start, group_id: group.value, budget: budget.value, quote: quote.file,
       date: date.value, from: from.value, length: length.value }, changes), data);
 
     const instrument = el("select", {}, all.map(i =>
       el("option", { value: i.id, selected: i.id === chosen.id },
         i.name.includes(i.where) ? i.name : i.name + " · " + i.where)));
     instrument.addEventListener("change", () => again({ instrument: instrument.value }));
-    const { group, budget } = groupAndBudget(p);
+    const { groups, group, budget } = groupAndBudget(p);
+    const quote = quoteField(groups, group, p.quote);        // the file chosen stays as the week is browsed
 
     // The form: a day, a start in quarter hours, and how long.
     const date = el("input", { type: "date", required: true, value: p.date || ymd(new Date()) });
@@ -2301,7 +2343,10 @@
       begin.setHours(h, m, 0, 0);
       const end = new Date(begin.getTime() + Number(length.value) * 60000);
       const stamp = d => ymd(d) + "T" + pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":00";
+      const sent = await quote.send();
+      if (sent.error) return again({}, sent.error, week);
       const reply = await call("book_instrument", {
+        quote: sent.quote,
         instrument: chosen.id, group_id: group.value, budget: budget.value,
         from: stamp(begin), until: stamp(end), samples: samples ? samples.value : null,
         start: weekStart(date.value),
@@ -2316,6 +2361,7 @@
       el("h2", {}, "Book an instrument"),
       el("div", { class: "row" }, el("label", {}, "Instrument", instrument),
         el("label", {}, "Group", group), el("label", {}, "Budget", budget)),
+      quote.box,
       chosen.trained ? null : el("p", { class: "notice plain" }, chosen.notice),
       el("div", { class: "row week-nav" },
         el("button", { type: "button", onclick: () => again({ start: addDays(start, -7) }) }, "‹"),
