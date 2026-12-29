@@ -1847,6 +1847,10 @@
     const ADD = "\u0000add";
     const fillBudgets = () => {
       const g = groups.find(x => x.group_id === group.value) || groups[0];
+      if (g && g.not_billed) {                     // ATGC's own group
+        budget.replaceChildren(el("option", { value: "" }, "Not billed"));
+        return;
+      }
       if (g && g.no_technion_budget && !g.budgets.length) {
         budget.replaceChildren(el("option", { value: "" }, "Quote at month end"));
         return;
