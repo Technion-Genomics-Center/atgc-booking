@@ -1897,16 +1897,16 @@
   function orderTiles() {
     warned.clear();
     const instruments = [...new Set((state.me.instruments || []).map(i => i.kind || i.short))].join(" · ");
-    // Before the launch day Sanger and the instruments are still Bookitlab's; the
-    // server refuses them too (Nitsan, 2026-12-29).
+    // Nothing is ordered here before the launch day; the server refuses it too
+    // (Nitsan, 2026-12-29).
     const opens = state.me.opens && new Date(state.me.opens + "T00:00").toLocaleDateString("en-GB",
       { day: "numeric", month: "long", year: "numeric" });
-    const tile = (title, what, fn, waits) => el("button", { class: "tile", onclick: fn, disabled: !!waits },
-      el("b", {}, title), el("span", { class: "muted small" }, waits ? "Opens " + waits + " · until then, Bookitlab" : what));
+    const tile = (title, what, fn, until) => el("button", { class: "tile", onclick: fn, disabled: !!opens },
+      el("b", {}, title), el("span", { class: "muted small" }, opens ? "Opens " + opens + " · until then, " + until : what));
     return el("div", { class: "tiles" },
-      tile("Sanger sequencing", "PCR · Plasmid · Ready2go", () => renderOrderForm(), opens),
-      state.me.qc ? tile("Sample QC", "Qubit · TapeStation", () => renderQcForm()) : null,
-      instruments ? tile("Book an instrument", instruments, () => renderBooking(), opens) : null);
+      tile("Sanger sequencing", "PCR · Plasmid · Ready2go", () => renderOrderForm(), "Bookitlab"),
+      state.me.qc ? tile("Sample QC", "Qubit · TapeStation", () => renderQcForm(), "the submission form") : null,
+      instruments ? tile("Book an instrument", instruments, () => renderBooking(), "Bookitlab") : null);
   }
 
   function renderNewOrder() {
