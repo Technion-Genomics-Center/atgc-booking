@@ -1897,12 +1897,16 @@
   function orderTiles() {
     warned.clear();
     const instruments = [...new Set((state.me.instruments || []).map(i => i.kind || i.short))].join(" · ");
-    const tile = (title, what, fn) => el("button", { class: "tile", onclick: fn },
-      el("b", {}, title), el("span", { class: "muted small" }, what));
+    // Before the launch day Sanger and the instruments are still Bookitlab's; the
+    // server refuses them too (Nitsan, 2026-12-29).
+    const opens = state.me.opens && new Date(state.me.opens + "T00:00").toLocaleDateString("en-GB",
+      { day: "numeric", month: "long", year: "numeric" });
+    const tile = (title, what, fn, waits) => el("button", { class: "tile", onclick: fn, disabled: !!waits },
+      el("b", {}, title), el("span", { class: "muted small" }, waits ? "Opens " + waits + " · until then, Bookitlab" : what));
     return el("div", { class: "tiles" },
-      tile("Sanger sequencing", "PCR · Plasmid · Ready2go", () => renderOrderForm()),
+      tile("Sanger sequencing", "PCR · Plasmid · Ready2go", () => renderOrderForm(), opens),
       state.me.qc ? tile("Sample QC", "Qubit · TapeStation", () => renderQcForm()) : null,
-      instruments ? tile("Book an instrument", instruments, () => renderBooking()) : null);
+      instruments ? tile("Book an instrument", instruments, () => renderBooking(), opens) : null);
   }
 
   function renderNewOrder() {

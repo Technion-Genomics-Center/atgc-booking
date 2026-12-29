@@ -283,7 +283,8 @@ input.linked { border-color: var(--good); }
 .tile:nth-child(2) { border-left-color: var(--g); }
 .tile:nth-child(3) { border-left-color: var(--t); }
 .tile b { font: 700 14px var(--display); text-transform: uppercase; letter-spacing: .08em; color: var(--navy); }
-.tile:hover { border-color: var(--a); }
+.tile:hover:not(:disabled) { border-color: var(--a); }
+.tile:disabled { cursor: default; box-shadow: none; opacity: .6; }
 
 /* Book an instrument: a week of it. */
 .week-nav { align-items: center; margin: 12px 0 6px; }
