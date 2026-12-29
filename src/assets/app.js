@@ -268,20 +268,28 @@
     tabsBox.hidden = false;
   }
 
+  // A PO-approved group: its results are sent once the purchase order is in.
+  function poNote() {
+    return el("span", {}, "Results are sent after the purchase order is received: ",
+      el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il"));
+  }
+
   function steps(status, service) {
     // Where an order is: placed, labels printed, at the bench, results sent.
     // A QC order has no labels: placed, measured, results sent.
     const qc = service === QC;
     const order = qc ? ["new", "submitted", "completed"] : ["new", "started", "in process", "completed"];
-    const at = order.indexOf(status);
+    const held = status === "waiting for PO";       // done, and held for the purchase order
+    const at = held ? order.length - 1 : order.indexOf(status);
     if (at < 0) return null;
     const names = qc
       ? [["Placed", "bring the samples"], ["Submitted", "at the lab"], ["Completed", "results in your folder"]]
       : [["Placed", ""], ["Labels printed", "bring the tubes"], ["In process", "at the bench"],
         ["Completed", "results in your folder"]];
     const last = names.length - 1;
+    if (held) names[last] = ["Waiting for PO", "results are held"];
     return el("div", { class: "steps" }, names.map(([name, hint], i) => el("div", {
-      class: "step" + (i < at || (i === at && at === last) ? " done" : i === at ? " now" : ""),
+      class: "step" + (i < at || (i === at && at === last && !held) ? " done" : i === at ? " now" : ""),
     }, name, hint ? el("div", { class: "muted small", style: "font-weight:400" }, hint) : null)));
   }
 
@@ -818,6 +826,7 @@
       const id = order.order_id;
       const detail = el("div", { class: "order-detail", hidden: !openOrders.has(id) },
         steps(order.status, order.service),
+        order.needs_po && order.status !== "cancelled" ? el("p", { class: "small" }, poNote()) : null,
         qc ? sampleTable(order, l => [el("td", { class: "comment" }, l.remarks || "")], ["Comment"]) :
         el("div", { class: "table-wrap" }, el("table", { class: "lines" },
           el("thead", {}, el("tr", {}, lineHeads(order.service).map(h => el("th", {}, h)))),
@@ -844,7 +853,7 @@
       list.append(el("div", { class: "order-row" },
         el("div", { class: "order-head" },
           toggle,
-          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
           el("span", { class: "small" }, qc ? "Sample QC" + (order.qc ? " · " + order.qc.lab : "") : order.service_name),
           el("span", { class: "muted small" }, count + (count === 1 ? " sample" : " samples")),
           el("span", { class: "muted small" }, order.group_name + (mine ? "" : " · " + order.by)),
@@ -1059,7 +1068,7 @@
     const view = reply.data;
     // Several statuses at once (the bench, 2026-09-23).
     const status = el("select", { multiple: true, size: "5" },
-      ["new", "started", "in process", "submitted", "completed", "cancelled"].map(x =>
+      ["new", "started", "in process", "submitted", "waiting for PO", "completed", "cancelled"].map(x =>
         el("option", { value: x, selected: chosen.includes(x) }, x)));
     const group = el("select", {}, el("option", { value: "" }, ""),
       view.groups.map(g => el("option", { value: g.group_id, selected: f.group_id === g.group_id }, g.name)));
@@ -1084,7 +1093,7 @@
           el("tbody", {}, view.orders.map(o => el("tr", {},
             el("td", {}, el("button", { class: "link", onclick: () => renderStaffOrder(o.order_id, null, f) }, "#" + o.order_id)),
             el("td", {}, (o.created_at || "").replace("T", " ").slice(0, 16)),
-            el("td", {}, el("span", { class: "status " + o.status.replace(" ", "-") }, o.status)),
+            el("td", {}, el("span", { class: "status " + o.status.replace(/ /g, "-") }, o.status)),
             el("td", {}, o.group_name || ""), el("td", {}, o.by || ""), el("td", {}, String(o.lines)),
             el("td", { class: "comment" }, o.remarks || "")))))) : el("p", { class: "muted" }, "—"),
         view.more ? el("p", { class: "muted small" }, "Newest " + view.orders.length + " shown.") : null));
@@ -1129,7 +1138,7 @@
       el("div", { class: "card" },
         el("div", { class: "row" },
           el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
           el("span", { class: "muted small" }, order.group_name + " · " + (order.by || "") + " · " + (order.by_email || "")),
           el("span", { class: "muted small" }, "Budget " + (order.budget || "")),
           el("span", { class: "grow" }),
@@ -1235,7 +1244,7 @@
       el("div", { class: "card" },
         el("div", { class: "row" },
           el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
           el("span", { class: "muted small" }, order.group_name + " · " + (order.by || ""))),
         el("div", { class: "table-wrap", style: "margin-top:10px" }, el("table", { class: "lines" },
           el("thead", {}, el("tr", {}, ["Line", "Service", "Template", "Size (bps)", "Conc", "Primer", "Core primer", "Remove"]
@@ -1273,7 +1282,7 @@
     const view = reply.data;
     const labs = (state.me.qc || {}).labs || [];
     const status = el("select", { multiple: true, size: "4" },
-      ["new", "submitted", "completed", "cancelled"].map(x =>
+      ["new", "submitted", "waiting for PO", "completed", "cancelled"].map(x =>
         el("option", { value: x, selected: f.status.includes(x) }, x)));
     const q = el("input", { value: f.q, placeholder: "Order, name or email", list: "people", autocomplete: "off" });
     const people = el("datalist", { id: "people" }, (view.people || []).map(p => el("option", { value: p })));
@@ -1302,7 +1311,7 @@
           el("tbody", {}, view.orders.map(o => el("tr", {},
             el("td", {}, el("button", { class: "link", onclick: () => renderStaffQcOrder(o.order_id, null, f) }, "#" + o.order_id)),
             el("td", {}, (o.created_at || "").replace("T", " ").slice(0, 16)),
-            el("td", {}, el("span", { class: "status " + o.status.replace(" ", "-") }, o.status)),
+            el("td", {}, el("span", { class: "status " + o.status.replace(/ /g, "-") }, o.status)),
             el("td", {}, o.group_name || ""), el("td", {}, o.by || ""), el("td", {}, measure(o)),
             el("td", {}, String(o.samples || 0)), el("td", { class: "comment" }, o.remarks || "")))))) : el("p", { class: "muted" }, "—"),
         view.more ? el("p", { class: "muted small" }, "Newest " + view.orders.length + " shown.") : null));
@@ -1395,7 +1404,7 @@
       el("div", { class: "card" },
         el("div", { class: "row" },
           el("strong", {}, "#" + order.order_id),
-          el("span", { class: "status " + order.status.replace(" ", "-") }, order.status),
+          el("span", { class: "status " + order.status.replace(/ /g, "-") }, order.status),
           el("span", { class: "muted small" }, order.group_name + " · " + (order.by || "") + " · " + (order.by_email || "")),
           el("span", { class: "muted small" }, "Budget " + (order.budget || "")),
           el("span", { class: "grow" }),
@@ -1604,7 +1613,7 @@
       el("label", {}, "Institute", f.institute_kind), facultyLabel, instituteLabel,
       el("label", {}, "Technion budget", f.budget),
       el("label", {}, "Budget expiration date", f.budget_expires),
-      el("label", { class: "tick" }, noBudget, "No Technion budget — a quote is uploaded with each order"),
+      el("label", { class: "tick" }, noBudget, "No Technion budget — a quote with each order, and a purchase order before the results"),
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Open"),
         el("button", { type: "button", class: "link", onclick: () => renderHome() }, "Back")),
       message ? errorLine(message) : null));
@@ -1898,14 +1907,17 @@
   // (Nitsan, 2026-12-29). Hidden for every other group. `send` puts the file up
   // and answers with the name the order takes it by, or why it could not.
   const QUOTE_MAX = 5 * 1024 * 1024;
-  function quoteField(groups, group, kept) {
+  function quoteField(groups, group, kept, booking) {
+    const po = el("div", { class: "small", hidden: true }, poNote());
     const file = kept || el("input", { type: "file", accept: ".pdf,.png,.jpg,.jpeg", "aria-label": "Quote" });
     const contact = () => el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il");
     const box = el("div", { class: "card plain", style: "margin:12px 0" },
       el("label", {}, "Quote", star(), file),
-      el("div", { class: "small" }, "Orders can be placed only with a valid quote. Please contact ", contact(), "."));
-    const needed = () => !!(groups.find(g => g.group_id === group.value) || {}).quote_first;
-    const show = () => { box.hidden = !needed(); };
+      el("div", { class: "small" }, "Orders can be placed only with a valid quote. Please contact ", contact(), "."),
+      booking ? null : po);
+    const chosenGroup = () => groups.find(g => g.group_id === group.value) || {};
+    const needed = () => !!chosenGroup().quote_first;
+    const show = () => { box.hidden = !needed(); po.hidden = chosenGroup().billing_rule !== "po"; };
     group.addEventListener("change", show);
     show();
     const send = async () => {
@@ -2307,7 +2319,7 @@
         i.name.includes(i.where) ? i.name : i.name + " · " + i.where)));
     instrument.addEventListener("change", () => again({ instrument: instrument.value }));
     const { groups, group, budget } = groupAndBudget(p);
-    const quote = quoteField(groups, group, p.quote);        // the file chosen stays as the week is browsed
+    const quote = quoteField(groups, group, p.quote, true);        // the file chosen stays as the week is browsed
 
     // The form: a day, a start in quarter hours, and how long.
     const date = el("input", { type: "date", required: true, value: p.date || ymd(new Date()) });
