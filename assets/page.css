@@ -271,6 +271,7 @@ input.linked { border-color: var(--good); }
   color: var(--muted); cursor: pointer; margin-bottom: 8px;
 }
 .dropzone:hover, .dropzone.over { border-color: var(--a); color: var(--navy); background: rgba(29, 165, 255, .06); }
+.status.waiting-for-PO { background: #fdf0ed; color: var(--bad); }
 .status.submitted { background: rgba(253, 161, 60, .18); color: #8a5a08; }
 
 /* New order: three ways in (2026-10-18). */
