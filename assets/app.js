@@ -525,6 +525,7 @@
       el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, "Warning: "),
         "data is saved on the Drive for one year. Please back up your files.")),
       expiredBudgets(approved),
+      quoteFirst(approved),
       board,
       el("div", { class: "grid" },
         el("div", {},
@@ -564,6 +565,14 @@
         g.edit_budgets ? "Please " : "Please ask your lab manager to update the budget.",
         g.edit_budgets ? el("button", { class: "link", type: "button", onclick: () => renderBudgets(g.group_id) }, "update the budget") : null,
         g.edit_budgets ? "." : null))));
+  }
+
+  // A group that needs a quote before it orders (Nitsan, 2026-12-29).
+  function quoteFirst(groups) {
+    return groups.filter(g => g.quote_first).map(g =>
+      el("p", { class: "notice plain", style: "cursor:default" }, el("span", {}, el("b", {}, g.name + ": "),
+        "please ask for a quote before ordering. ",
+        el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il"))));
   }
 
   // Today by this computer's own calendar, as a date field wants it.
@@ -1847,6 +1856,10 @@
     const ADD = "\u0000add";
     const fillBudgets = () => {
       const g = groups.find(x => x.group_id === group.value) || groups[0];
+      if (g && g.quote_first) {
+        budget.replaceChildren(el("option", { value: "" }, "Quote needed before ordering"));
+        return;
+      }
       if (g && g.not_billed) {                     // ATGC's own group
         budget.replaceChildren(el("option", { value: "" }, "Not billed"));
         return;
