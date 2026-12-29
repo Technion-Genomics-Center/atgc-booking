@@ -464,6 +464,8 @@
     const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
     const part = (title, ...body) => el("div", {}, el("h3", {}, title), ...body);
     const p = (...body) => el("p", {}, ...body);
+    // In every service: people go straight to the one they want (Nitsan, 2026-12-29).
+    const outside = text => p(el("b", {}, "Non-Technion users: "), text);
     return el("div", { class: "card plain guide" },
       el("h2", {}, "Welcome to ATGC Booking"),
       part("Signing in",
@@ -474,13 +476,15 @@
         p("Complete your profile. Users join a group by invitation: if your group does not appear, ",
           "please ask your lab manager to invite you. If your laboratory is not registered, open it under ",
           el("b", {}, "Groups → Open a group"), ".")),
-      part("Outside the Technion and Technion-affiliated hospitals",
+      part("Non-Technion users",
         p("A valid quote is uploaded with each order and booking; please contact ",
           el("a", { href: "mailto:nitsanf@technion.ac.il" }, "nitsanf@technion.ac.il"),
-          " before ordering. Results are sent after your purchase order is uploaded to the order and approved.")),
+          " before ordering. Results are sent after your purchase order is uploaded to the order and approved. ",
+          "Users of Technion-affiliated hospitals are considered Technion users.")),
       part("Sanger sequencing",
         p(el("b", {}, "New order → Sanger sequencing"), ", one row per reaction. ",
           link(SANGER_URL, "Sample requirements ↗")),
+        outside("a quote is uploaded with the order; results are sent after your purchase order is approved."),
         el("ul", {},
           el("li", {}, el("b", {}, "Faculty of Medicine: "), "print the tube labels at the ATGC label station in the ",
             "students' room next to the ATGC lab, and place the samples in the students' fridge."),
@@ -490,11 +494,13 @@
       part("Sample QC",
         p(el("b", {}, "New order → Sample QC"), ". Deliver the samples to Emerson building, room 2-2, or the ",
           "Faculty of Medicine, M1 floor, Sun–Thu 8:30–15:30. Samples are consumed. ",
-          link(QC_URL, "Sample requirements ↗"))),
+          link(QC_URL, "Sample requirements ↗")),
+        outside("a quote is uploaded with the order; results are sent after your purchase order is approved.")),
       part("Instrument booking",
         p(el("b", {}, "New order → Book an instrument"), " and choose a free period. All instruments ",
           "except the Nanodrop require prior training. ", el("b", {}, "A booking that is not cancelled is charged"),
-          ": cancel in the app up to 10 minutes before (30 minutes for qPCR and digital PCR).")),
+          ": cancel in the app up to 10 minutes before (30 minutes for qPCR and digital PCR)."),
+        outside("a quote is uploaded with the booking.")),
       part("Results",
         p("Results are uploaded to a shared OneDrive folder; the link is on your home page. No email is sent: ",
           "the order status shows when results are ready.")),
