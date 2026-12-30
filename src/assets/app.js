@@ -629,6 +629,13 @@
     return el("input", { type: "date", required: true, min: isoToday(), value: value || "", "aria-label": "Expiration date" });
   }
 
+  // What whoever enters a budget confirms about it (Nitsan, 2026-12-30).
+  function budgetStatements() {
+    return el("div", { style: "margin:8px 0" }, ["The Technion Genomics Center has billing permission on this budget",
+      "The budget is not expired", "The budget has enough money"].map(x =>
+      el("label", { class: "tick" }, el("input", { type: "checkbox", required: true, style: "flex:none" }), x)));
+  }
+
   // Groups: invitations, your groups, and opening a new one.
   function renderGroups(message) {
     const me = state.me;
@@ -665,7 +672,7 @@
     const g = (state.me.groups || []).find(x => x.group_id === groupId);
     if (!g) return renderGroups();
     const act = async (what, code, expires) => {
-      const reply = await call("budget", { do: what, group_id: groupId, code, expires }, "");
+      const reply = await call("budget", { do: what, group_id: groupId, code, expires, declared: what === "add" }, "");
       if (!reply) return;
       if (!reply.ok) return renderBudgets(groupId, reply.error);
       setMe(reply.data);
@@ -694,10 +701,11 @@
               class: "link", onclick: () => { if (confirm("Retire " + b.code + "?")) act("retire", b.code); },
             }, "Retire"))))))) : el("p", { class: "muted" }, "—"),
         el("form", {
-          class: "row", style: "margin-top:12px",
+          style: "margin-top:12px",
           onsubmit: e => { e.preventDefault(); if (code.value.trim()) act("add", code.value.trim(), expires.value); },
-        }, code, el("label", { class: "row" }, "Expires", expires), el("button", { class: "primary", type: "submit" }, "Add"),
-          el("button", { type: "button", class: "link", onclick: () => renderGroups() }, "Back"))));
+        }, el("div", { class: "row" }, code, el("label", { class: "row" }, "Expires", expires)), budgetStatements(),
+          el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Add"),
+            el("button", { type: "button", class: "link", onclick: () => renderGroups() }, "Back")))));
   }
 
   async function answerInvite(invitation, accept) {
@@ -1637,15 +1645,19 @@
       facultyLabel.hidden = !technion; f.faculty.required = technion;
       instituteLabel.hidden = technion; f.institute.required = !technion;
     });
+    const statements = budgetStatements();
     const noBudget = el("input", { type: "checkbox" });
     noBudget.addEventListener("change", () => {
       for (const x of [f.budget, f.budget_expires]) { x.required = !noBudget.checked; x.disabled = noBudget.checked; }
+      statements.hidden = noBudget.checked;
+      for (const x of statements.querySelectorAll("input")) x.required = !noBudget.checked;
     });
     show(el("form", {
       class: "card stack", onsubmit: async e => {
         e.preventDefault();
         const args = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value]));
         args.no_technion_budget = noBudget.checked;
+        args.declared = !noBudget.checked;
         const reply = await call("open_group", args, "");
         if (!reply) return;
         if (!reply.ok) return renderOpenGroup(reply.error);
@@ -1656,7 +1668,7 @@
       el("label", {}, "Group", f.name), el("label", {}, "PI", f.pi_name),
       el("label", {}, "Institute", f.institute_kind), facultyLabel, instituteLabel,
       el("label", {}, "Technion budget", f.budget),
-      el("label", {}, "Budget expiration date", f.budget_expires),
+      el("label", {}, "Budget expiration date", f.budget_expires), statements,
       el("label", { class: "tick" }, noBudget, "No Technion budget"),
       el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Open"),
         el("button", { type: "button", class: "link", onclick: () => renderHome() }, "Back")),
@@ -1892,7 +1904,7 @@
           if (!code.value.trim()) return;
           finish({ code: code.value.trim(), expires: expires.value });
         },
-      }, el("label", {}, "Budget number", code), el("label", {}, "Expiration date", expires),
+      }, el("label", {}, "Budget number", code), el("label", {}, "Expiration date", expires), budgetStatements(),
         el("div", { class: "row" }, el("button", { class: "primary", type: "submit" }, "Add"),
           el("button", { class: "link", type: "button", onclick: () => finish(null) }, "Cancel"))));
       dlg.addEventListener("close", () => finish(null));
@@ -1931,7 +1943,7 @@
       const added = await askBudget();
       if (added) {
         const code = added.code;
-        const reply = await call("budget", { do: "add", group_id: group.value, code, expires: added.expires }, "");
+        const reply = await call("budget", { do: "add", group_id: group.value, code, expires: added.expires, declared: true }, "");
         if (reply && reply.ok) {
           setMe(reply.data);
           groups.splice(0, groups.length, ...state.me.groups.filter(x => x.status === "approved" && isOpen(x)));
